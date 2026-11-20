@@ -26,6 +26,10 @@ rev 6 does revisit is §4's list of purposes dropped to Carino Setup, which name
 that entry is marked superseded below, and §4.3 sets out the system integration that puts
 this version of it back on this side of the §2 boundary.
 
+**Rev 7 (2026-11-19) adds a ninth purpose, `meeting`, and a third session layer,
+`de/kiosk`** (§4.4, §6.1). It is the third appliance and the first with a screen. The
+header date and the counts in older sections are left as rev 6 wrote them.
+
 ---
 
 ## 1. What this project is
@@ -272,6 +276,33 @@ else is in it, what the bill of materials looks like — lives at
 repository. Neither document is the other's summary: the site is the plan, this is one box
 in it.
 
+### 4.4 Meeting — an appliance with a screen (rev 7)
+
+`carino-meeting` is a video-call and remote-support station: it boots into Zoom and
+RustDesk and shows nothing else. It is an appliance in the §4.2 sense (the app list is the
+product, nobody builds on it), but neither existing session fits it. `headless` has no
+display, and `cosmic-hyprland` is a whole desktop, which is exactly what a box in a meeting
+room or at a client's front desk should not offer.
+
+So rev 7 adds a third session layer, `de/kiosk`, on `desktop-common`: lightdm logs a
+passwordless `kiosk` account straight into an X11 session that is one script. The script
+runs openbox with no menu and no launch keybinds and keeps the apps a purpose lists on
+screen. The split is the same as everywhere else: the layer owns the session, the purpose
+owns the list, so a second kiosk purpose is a conf and a list file.
+
+Three decisions are recorded in the confs and summarised here:
+
+| Decision | Why |
+|---|---|
+| X11, the only non-Wayland session in the project | Remote control with nobody at the screen. On Wayland the capture is approved through a portal prompt per session, and RustDesk documents unattended access as X11-only. |
+| Both apps are first-boot Flatpaks | The project rule (`ARCHITECTURE.md` §8), and Zoom's own RPM installs under `/opt`, which is machine state on bootc and would never be upgraded. The cost is that the first boot needs a network. |
+| A daily Flatpak update timer in the kiosk layer | Nobody is there to click "update", and Zoom stops joining meetings when it is too old. |
+
+**Unbooted.** The image builds and lints and the session script is tested under Xvfb with
+stand-in apps. Nothing here has run on hardware: camera, audio, and RustDesk's incoming
+path are unverified. Wi-Fi has no on-screen setup; the box expects Ethernet, or `nmcli`
+from the console.
+
 ---
 
 ## 5. Desktop environments
@@ -345,10 +376,11 @@ inherited them. §5 records what each one cost.
 | **LLMs** | cosmic-hyprland | leanest session; least VRAM held by the desktop |
 | **PBX** *(rev 5)* | headless | an appliance administered over the network: the interfaces are the web UI and SSH, so a desktop would only add attack surface, RAM and packages to patch |
 | **Offline** *(rev 6)* | headless | an appliance that has to answer on the LAN's own ports before anything else on the network is up: DNS, NTP and HTTP are its interfaces and SSH is its console, so a desktop would only add attack surface, RAM and packages to patch to the one box the network cannot lose |
+| **Meeting** *(rev 7)* | kiosk | a box with one job and no desktop to wander into: the session shows the listed apps and nothing else, and it is X11 so remote control works with nobody at the screen |
 
 Published image names follow **`carino-<purpose>`**: `carino-general`,
 `carino-imagenology`, `carino-security`, `carino-gaming`, `carino-music`, `carino-llms`,
-`carino-pbx`, `carino-offline`. Intermediate layers are `carino-layer-<slug>`.
+`carino-pbx`, `carino-offline`, `carino-meeting`. Intermediate layers are `carino-layer-<slug>`.
 
 **Why the mark leads and Fedora does not.** `fedora-<purpose>-<de>` was the rev 3 scheme.
 The DE suffix stopped carrying information the moment every purpose shared one session, and

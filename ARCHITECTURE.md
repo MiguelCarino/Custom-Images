@@ -14,7 +14,9 @@ parent:
 quay.io/fedora/fedora-bootc:45               (upstream)
   └─ base                                    hardening, common CLI tools, first-boot account
        ├─ desktop-common                     DE-agnostic desktop infrastructure
-       │    └─ de/cosmic-hyprland            COSMIC + Hyprland sessions
+       │    ├─ de/cosmic-hyprland            COSMIC + Hyprland sessions
+       │    │    └─ <purpose>                the published image
+       │    └─ de/kiosk                      X11 autologin, only the apps a purpose lists
        │         └─ <purpose>                the published image
        └─ de/headless                        console + SSH, no desktop at all
             └─ <purpose>                     the published image
@@ -46,6 +48,14 @@ infrastructure, not published artifacts.
 | `carino-llms` | llms | cosmic-hyprland | leanest session; least VRAM held by the desktop |
 | `carino-pbx` | pbx | headless | an appliance administered over the network: the interfaces are the web UI and SSH, so a desktop would only add attack surface, RAM and packages to patch |
 | `carino-offline` | offline | headless | an appliance that has to answer on the LAN's own ports before anything else on the network is up: DNS, NTP and HTTP are its interfaces and SSH is its console, so a desktop would only add attack surface, RAM and packages to patch to the one box the network cannot lose |
+| `carino-meeting` | meeting | kiosk | a box with one job and no desktop to wander into: the session shows the listed apps and nothing else, and it is X11 so remote control works with nobody at the screen |
+
+`carino-meeting` pins `kiosk`, a session layer on `desktop-common` that is not a desktop:
+lightdm logs the passwordless `kiosk` account into an X11 session whose only program is
+`/usr/libexec/carino-kiosk-session`. That script keeps the Flatpak apps listed under
+`/usr/share/carino-kiosk/apps.d/*.list` on screen (one `<app id> <window class text>` per
+line). The layer ships the session; the purpose ships the list and names the same ids in
+`FLATPAKS` so §8 installs them. The reasoning is in `SCOPE.md` §4.4.
 
 Only COSMIC + Hyprland is shipped as a desktop: both sessions come from one layer and one
 greeter, so the integration work is verified once and inherited by all six desktop
@@ -80,7 +90,8 @@ catalog file to fall out of sync.
 │   │   ├── desktop-common.conf
 │   │   └── de/
 │   │       ├── cosmic-hyprland.conf
-│   │       └── headless.conf   # the "no desktop" session; its PARENT is base
+│   │       ├── headless.conf   # the "no desktop" session; its PARENT is base
+│   │       └── kiosk.conf      # locked X11 session; its PARENT is desktop-common
 │   └── purposes/
 │       ├── general.conf        # each declares DE="<pin>"
 │       ├── imagenology.conf
@@ -89,7 +100,8 @@ catalog file to fall out of sync.
 │       ├── music.conf
 │       ├── llms.conf
 │       ├── pbx.conf            # DE="headless"
-│       └── offline.conf        # DE="headless"
+│       ├── offline.conf        # DE="headless"
+│       └── meeting.conf        # DE="kiosk"
 ├── files/                      # static files COPYed into layers, mirrored by layer id
 │   ├── base/                   #   layer dirs are created on demand; only desktop-common,
 │   │                           #   purposes/pbx and purposes/offline exist today. A dir

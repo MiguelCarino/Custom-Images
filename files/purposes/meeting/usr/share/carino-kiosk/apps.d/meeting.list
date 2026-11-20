@@ -1,0 +1,6 @@
+# Apps the kiosk session keeps on screen (read by /usr/libexec/carino-kiosk-session).
+# One per line: <flatpak app id> <text that appears in the app's window class>
+# The ids must also be in this purpose's FLATPAKS (config/purposes/meeting.conf),
+# which is what installs them on first boot.
+us.zoom.Zoom zoom
+com.rustdesk.RustDesk rustdesk

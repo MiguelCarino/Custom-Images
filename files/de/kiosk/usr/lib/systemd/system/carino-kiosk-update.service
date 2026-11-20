@@ -1,0 +1,10 @@
+[Unit]
+Description=Update the kiosk's Flatpak apps
+Wants=network-online.target
+After=network-online.target flatpak-setup.service
+# Nothing to update until the first-boot install has finished.
+ConditionPathExists=/var/lib/fedora-images/.flatpaks-done
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/flatpak update -y --noninteractive
