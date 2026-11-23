@@ -260,14 +260,19 @@ def hidden_outputs():
         cdesc = (card.get("properties") or {}).get("device.description") or card.get("name", "")
         best = {}
         for prof, info in (card.get("profiles") or {}).items():
-            if not info.get("sinks") or info.get("available") in (False, "no"):
+            if not info.get("sinks"):
                 continue
+            unplugged = info.get("available") in (False, "no")
             out_part = next((x for x in prof.split("+") if x.startswith("output:")), "")
             if not out_part or out_part == act_out:
                 continue
-            score = (act_in in prof.split("+") if act_in else True, info.get("priority", 0))
+            # Plugged in first, then keeping the microphone, then the card's own preference. A port with
+            # nothing detected is still offered: some TVs and adapters never say they are there.
+            score = (not unplugged, act_in in prof.split("+") if act_in else True, info.get("priority", 0))
             if out_part not in best or score > best[out_part][0]:
                 desc = (info.get("description") or out_part).split(" + ")[0]
+                if unplugged:
+                    desc += " (nothing detected)"
                 best[out_part] = (score, prof, desc)
         for _score, prof, desc in best.values():
             found.append((f"profile:{card.get('name', '')}:{prof}", f"{desc} · {cdesc}", 0))
