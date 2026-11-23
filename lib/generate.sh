@@ -101,10 +101,12 @@ emit_layer_containerfile() {
   # Validate before anything is written: a die() from inside the `{ … } > "$cf"`
   # group below would leave a truncated but syntactically valid Containerfile
   # (and generated/ is committed), so every check must happen up here.
-  if [[ -n "$post_script" ]]; then
-    [[ -f "${files_dir}/${post_script}" ]] \
-      || die "$id: POST_SCRIPT '$post_script' not found in ${files_dir}"
-  fi
+  # POST_SCRIPT may list several scripts (space-separated), run in that order.
+  local ps
+  for ps in $post_script; do
+    [[ -f "${files_dir}/${ps}" ]] \
+      || die "$id: POST_SCRIPT '$ps' not found in ${files_dir}"
+  done
 
   # ---- Parent image ref (root layer builds FROM the upstream base) -------
   local from_ref
@@ -215,12 +217,12 @@ emit_layer_containerfile() {
         "$(echo $flatpaks)" "$slot" "$slug"
     fi
 
-    # Post script — copied from the context, run, removed.
-    if [[ -n "$post_script" ]]; then
+    # Post scripts — each copied from the context, run, removed.
+    for ps in $post_script; do
       printf '\n# Post script\n'
-      printf 'COPY %s /tmp/post.sh\n' "$post_script"
+      printf 'COPY %s /tmp/post.sh\n' "$ps"
       printf 'RUN chmod +x /tmp/post.sh && /tmp/post.sh && rm -f /tmp/post.sh\n'
-    fi
+    done
 
     printf '\n# Lint the resulting bootc image\n'
     printf 'RUN bootc container lint\n'

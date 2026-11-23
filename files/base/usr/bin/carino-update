@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# carino-update — weekly updates that never restart the machine by themselves.
+#
+#   carino-update status   last check, and whether an update waits for the next shutdown
+#   carino-update now      check now (same as the weekly timer); needs sudo
+#   carino-update run      what carino-update.service runs
+#
+# The OS: `bootc upgrade` downloads the new image and stages it. Nothing changes
+# while the machine runs; ostree applies the staged image as the machine shuts
+# down or restarts, and it boots into it. (Fedora's bootc-fetch-apply-updates
+# timer, which restarts the machine by itself, is masked in this image.)
+# Apps: Flatpaks update in place (images with a screen).
+set -euo pipefail
+
+STATE=/var/lib/carino-update
+STATUS=$STATE/status
+
+case "${1:-status}" in
+  run)
+    install -d -m 755 "$STATE"
+    os="unchanged" apps="none"
+    if out=$(bootc upgrade 2>&1); then
+      if bootc status --json 2>/dev/null | grep -q '"staged": *{'; then
+        os="update ready, applied at the next shutdown or restart"
+      fi
+    else
+      os="check failed: $(tail -1 <<<"$out")"
+    fi
+    if command -v flatpak >/dev/null; then
+      if flatpak update --system -y --noninteractive >/dev/null 2>&1; then apps="up to date"; else apps="update failed"; fi
+    fi
+    printf 'checked=%s\nsystem=%s\napps=%s\n' "$(date '+%Y-%m-%d %H:%M')" "$os" "$apps" > "$STATUS.new"
+    mv "$STATUS.new" "$STATUS"
+    cat "$STATUS"
+    ;;
+  status)
+    if [[ -r $STATUS ]]; then
+      declare -A st=()
+      while IFS='=' read -r k v; do st[$k]=$v; done < "$STATUS"
+      echo "Last check:  ${st[checked]:-?}"
+      echo "System:      ${st[system]:-?}"
+      echo "Apps:        ${st[apps]:-?}"
+    else
+      echo "Not checked yet. The weekly check runs by itself; sudo carino-update now checks today."
+    fi
+    echo "Next check:  $(systemctl show carino-update.timer -P NextElapseUSecRealtime 2>/dev/null || echo unknown)"
+    ;;
+  now)
+    (( EUID == 0 )) || { echo "carino-update now: run it with sudo" >&2; exit 1; }
+    systemctl start carino-update.service
+    "$0" status
+    ;;
+  *)
+    echo "usage: carino-update status|now" >&2; exit 2 ;;
+esac

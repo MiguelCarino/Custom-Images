@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# carino-boot-splash — build-time POST_SCRIPT of the base layer.
+#
+# Makes the Carino theme Plymouth's default and rebuilds the initramfs so the
+# splash is there from the first frame of boot. The theme (carino.plymouth +
+# watermark.png) comes from files/base; its spinner frames are Fedora's, copied
+# from plymouth-theme-spinner so they stay current with the package.
+#
+# Trademarks: Fedora's guidelines don't allow the Fedora logo on modified
+# Fedora (docs/BRANDING.md). This theme shows only Carino's marks; Fedora's
+# spinner is plain artwork, not a Fedora mark.
+set -euo pipefail
+
+theme=/usr/share/plymouth/themes/carino
+cp -n /usr/share/plymouth/themes/spinner/{animation,throbber}-*.png "$theme"/
+cp -n /usr/share/plymouth/themes/spinner/{bullet,capslock,entry,keyboard,keymap-render,lock}.png "$theme"/
+plymouth-set-default-theme carino
+
+# The initramfs carries Plymouth and its theme. bootc images keep it next to the
+# kernel; rebuild it there for the one kernel in the image.
+kver=$(cd /usr/lib/modules && echo *)
+[[ $kver != *' '* ]] || { echo "carino-boot-splash: more than one kernel: $kver" >&2; exit 1; }
+dracut --force --no-hostonly --reproducible --kver "$kver" "/usr/lib/modules/$kver/initramfs.img"
