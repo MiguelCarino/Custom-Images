@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# carino-repos-compat — make the image's package repositories visible at the
+# classic path (config/layers/base.conf, POST_SCRIPT).
+#
+# Fedora 45 ships its repository definitions in /usr/share/dnf5/repos.d and
+# leaves /etc/yum.repos.d empty. dnf5 reads both, so the image itself is fine.
+# bootc-image-builder is not: to build an installer ISO it resolves the
+# Anaconda packages against the repositories it finds in the image's
+# /etc/yum.repos.d, finds none, and stops with
+#   NoReposError: There are no enabled repositories
+#
+# So each distribution repo file gets a symlink in /etc/yum.repos.d. The links
+# are RELATIVE on purpose: the builder reads the image mounted under another
+# root, where an absolute link would point into the builder's own filesystem.
+# dnf5 treats a file in /etc/yum.repos.d as overriding the one of the same
+# name in /usr/share/dnf5/repos.d, so nothing is defined twice.
+
+set -euo pipefail
+
+SRC=/usr/share/dnf5/repos.d
+DST=/etc/yum.repos.d
+
+[[ -d "$SRC" ]] || { echo "carino-repos-compat: no $SRC, nothing to do"; exit 0; }
+mkdir -p "$DST"
+
+for repo in "$SRC"/*.repo; do
+  [[ -e "$repo" ]] || continue
+  name="$(basename "$repo")"
+  # A real file already there is somebody's deliberate override: leave it.
+  [[ -e "$DST/$name" && ! -L "$DST/$name" ]] && continue
+  ln -sfn "../../usr/share/dnf5/repos.d/$name" "$DST/$name"
+  echo "carino-repos-compat: $DST/$name -> $repo"
+done

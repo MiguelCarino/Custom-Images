@@ -27,6 +27,10 @@ RUN mkdir -p /usr/lib/bootc/kargs.d && \
     echo 'kargs = ["rhgb", "quiet"]' > /usr/lib/bootc/kargs.d/10-base.toml
 
 # Post script
+COPY usr/libexec/carino-repos-compat /tmp/post.sh
+RUN chmod +x /tmp/post.sh && /tmp/post.sh && rm -f /tmp/post.sh
+
+# Post script
 COPY usr/libexec/carino-release /tmp/post.sh
 RUN chmod +x /tmp/post.sh && /tmp/post.sh && rm -f /tmp/post.sh
 

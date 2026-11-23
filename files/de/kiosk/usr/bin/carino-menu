@@ -1,0 +1,512 @@
+#!/usr/bin/python3 -I
+"""carino-menu: the kiosk's one menu, opened with the Windows key (de/kiosk layer).
+
+Apps, Browser, Support, Licence, Wi-Fi, Sound and camera, Display, Updates, and power.
+Pressing the Windows key again (or Esc) hides it. Settings that need root go through
+`sudo -n carino-support` / `sudo -n carino-update`, which the kiosk account may run
+without a password (/etc/sudoers.d/carino-kiosk); everything else runs as the kiosk user.
+"""
+import glob
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import GdkPixbuf, Gio, GLib, Gtk  # noqa: E402
+
+CONF = "/usr/share/carino-kiosk/menu.conf"
+APPS_DIR = "/usr/share/carino-kiosk/apps.d"
+LOGO = "/usr/share/plymouth/themes/carino/watermark.png"
+BROWSER = "org.gnome.Epiphany"
+
+CSS = b"""
+window { background: #14110a; color: #f2eee3; }
+.title { font-size: 20px; font-weight: 800; color: #eab308; }
+.hint { color: #b9b19c; }
+.big { font-size: 15px; padding: 12px 18px; }
+.danger { color: #f87171; }
+label { color: #f2eee3; }
+stacksidebar list { background: #1d1910; }
+stacksidebar row { padding: 10px 14px; }
+stacksidebar row label { color: #f2eee3; font-size: 15px; }
+stacksidebar row:selected { background: #eab308; }
+stacksidebar row:selected label { color: #14110a; font-weight: 700; }
+button { background: #241f14; background-image: none; color: #f2eee3; border: 1px solid #eab308;
+         border-radius: 8px; box-shadow: none; text-shadow: none; }
+button label { color: #f2eee3; }
+button:hover { background: #3a3220; }
+button:active { background: #eab308; }
+button:active label { color: #14110a; }
+radiobutton label, checkbutton label { color: #f2eee3; }
+radio { background: #241f14; border: 1px solid #eab308; color: #eab308; }
+radio:checked { background: #eab308; color: #14110a; }
+entry, textview text { background: #241f14; color: #f2eee3; border: 1px solid #5a4d2e; }
+list, list row { background: #1d1910; color: #f2eee3; }
+scale trough { background: #3a3220; }
+scale highlight { background: #eab308; }
+"""
+
+
+def conf():
+    c = {"BROWSER_URL": "https://test.carino.systems"}
+    try:
+        for line in open(CONF):
+            if "=" in line and not line.lstrip().startswith("#"):
+                k, v = line.strip().split("=", 1)
+                c[k] = v.strip('"')
+    except OSError:
+        pass
+    return c
+
+
+def run(*cmd, root=False, timeout=120):
+    """(ok, output) of a command; root ones go through sudo -n."""
+    if root:
+        cmd = ("sudo", "-n", *cmd)
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return r.returncode == 0, (r.stdout + r.stderr).strip()
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return False, str(e)
+
+
+def spawn(*cmd):
+    try:
+        subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError:
+        pass
+
+
+def in_background(work, done):
+    """Run work() off the UI thread, then done(result) on it."""
+    threading.Thread(target=lambda: GLib.idle_add(done, work()), daemon=True).start()
+
+
+def label(text, *classes, wrap=True, xalign=0):
+    lab = Gtk.Label(label=text, xalign=xalign)
+    lab.set_line_wrap(wrap)
+    lab.set_selectable(False)
+    for c in classes:
+        lab.get_style_context().add_class(c)
+    return lab
+
+
+def button(text, cb, *classes):
+    b = Gtk.Button(label=text)
+    for c in ("big", *classes):
+        b.get_style_context().add_class(c)
+    b.connect("clicked", lambda *_: cb())
+    return b
+
+
+def page(title, hint=None):
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=24)
+    box.pack_start(label(title, "title"), False, False, 0)
+    if hint:
+        box.pack_start(label(hint, "hint"), False, False, 0)
+    return box
+
+
+def kiosk_apps():
+    apps = []
+    for path in sorted(glob.glob(os.path.join(APPS_DIR, "*.list"))):
+        for line in open(path):
+            parts = line.split()
+            if parts and not parts[0].startswith("#"):
+                apps.append(parts[0])
+    return apps
+
+
+def app_name(app_id):
+    for d in ("/var/lib/flatpak/exports/share/applications", os.path.expanduser("~/.local/share/flatpak/exports/share/applications")):
+        try:
+            for line in open(os.path.join(d, app_id + ".desktop")):
+                if line.startswith("Name="):
+                    return line[5:].strip()
+        except OSError:
+            continue
+    return app_id.rsplit(".", 1)[-1]
+
+
+class Menu(Gtk.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="Carino menu")
+        self.cfg = conf()
+        self.set_decorated(False)
+        self.set_keep_above(True)
+        self.set_position(Gtk.WindowPosition.CENTER)
+        self.set_default_size(860, 560)
+        self.connect("key-press-event", self.on_key)
+        self.connect("delete-event", lambda *_: self.hide() or True)
+
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        head = Gtk.Box(spacing=12, margin=12)
+        try:
+            pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(LOGO, 150, 66, True)
+            head.pack_start(Gtk.Image.new_from_pixbuf(pix), False, False, 0)
+        except GLib.Error:
+            head.pack_start(label("Carino Systems", "title"), False, False, 0)
+        head.pack_end(button("Close", self.hide), False, False, 0)
+        outer.pack_start(head, False, False, 0)
+
+        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
+        side = Gtk.StackSidebar(stack=self.stack)
+        side.set_size_request(200, -1)
+        body = Gtk.Box()
+        body.pack_start(side, False, False, 0)
+        body.pack_start(self.stack, True, True, 0)
+        outer.pack_start(body, True, True, 0)
+        self.add(outer)
+
+        for name, title, build in (
+            ("apps", "Apps", self.page_apps),
+            ("support", "Support", self.page_support),
+            ("licence", "Licence", self.page_licence),
+            ("wifi", "Wi-Fi", self.page_wifi),
+            ("sound", "Sound and camera", self.page_sound),
+            ("display", "Display", self.page_display),
+            ("updates", "Updates", self.page_updates),
+            ("power", "Power", self.page_power),
+        ):
+            sc = Gtk.ScrolledWindow()
+            sc.add(build())
+            self.stack.add_titled(sc, name, title)
+        self.stack.connect("notify::visible-child-name", lambda *_: self.refresh())
+
+    # ---------------------------------------------------------------- basics
+    def on_key(self, _w, ev):
+        from gi.repository import Gdk
+        if ev.keyval in (Gdk.KEY_Escape, Gdk.KEY_Super_L, Gdk.KEY_Super_R):
+            self.hide()
+            return True
+        return False
+
+    def toggle(self):
+        if self.get_visible():
+            self.hide()
+        else:
+            self.stack.set_visible_child_name("apps")
+            self.show_all()
+            self.present()
+            self.refresh()
+
+    def refresh(self):
+        name = self.stack.get_visible_child_name()
+        fn = {"support": self.refresh_support, "licence": self.refresh_licence,
+              "wifi": self.refresh_wifi, "updates": self.refresh_updates}.get(name)
+        if fn:
+            fn()
+
+    def message(self, text, error=False):
+        d = Gtk.MessageDialog(transient_for=self, modal=True, buttons=Gtk.ButtonsType.OK,
+                              message_type=Gtk.MessageType.ERROR if error else Gtk.MessageType.INFO, text=text)
+        d.run()
+        d.destroy()
+
+    def launch(self, *cmd):
+        spawn(*cmd)
+        self.hide()
+
+    # ---------------------------------------------------------------- Apps
+    def page_apps(self):
+        box = page("Apps")
+        grid = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=3,
+                           column_spacing=12, row_spacing=12)
+        for app_id in kiosk_apps():
+            grid.add(button(app_name(app_id), lambda a=app_id: self.launch("flatpak", "run", a)))
+        url = self.cfg["BROWSER_URL"]
+        grid.add(button("Browser", lambda: self.launch("flatpak", "run", BROWSER, url)))
+        box.pack_start(grid, False, False, 0)
+        box.pack_start(label(f"The browser opens {url}.", "hint"), False, False, 0)
+        return box
+
+    # ---------------------------------------------------------------- Support
+    def page_support(self):
+        box = page("Remote support", "Choose who may connect to this screen. Changes apply at once.")
+        self.support_status = label("…")
+        box.pack_start(self.support_status, False, False, 0)
+        self.mode_buttons = {}
+        group = None
+        for mode, text in (
+            ("carino", "Carino Systems supports this device (recommended with a licence)"),
+            ("public", "No Carino: RustDesk with its public servers"),
+            ("custom", "No Carino: RustDesk with our own server"),
+            ("none", "No remote support at all"),
+        ):
+            rb = Gtk.RadioButton.new_with_label_from_widget(group, text)
+            group = group or rb
+            self.mode_buttons[mode] = rb
+            box.pack_start(rb, False, False, 0)
+        grid = Gtk.Grid(column_spacing=8, row_spacing=6, margin_start=28)
+        self.custom_host = Gtk.Entry(placeholder_text="rustdesk.example.com")
+        self.custom_key = Gtk.Entry(placeholder_text="server public key (id_ed25519.pub)")
+        self.custom_key.set_width_chars(46)
+        grid.attach(label("Server"), 0, 0, 1, 1)
+        grid.attach(self.custom_host, 1, 0, 1, 1)
+        grid.attach(label("Key"), 0, 1, 1, 1)
+        grid.attach(self.custom_key, 1, 1, 1, 1)
+        box.pack_start(grid, False, False, 0)
+        box.pack_start(button("Apply", self.apply_support), False, False, 0)
+        box.pack_start(label("RustDesk always asks the person at the screen to accept, unless an "
+                             "unattended password was set in RustDesk's own settings.", "hint"), False, False, 0)
+        return box
+
+    def refresh_support(self):
+        def done(res):
+            ok, out = res
+            self.support_status.set_text(out)
+            mode = "carino"
+            try:
+                for line in open("/var/lib/carino-support/mode"):
+                    if line.startswith("mode="):
+                        mode = line.strip().split("=", 1)[1]
+                    elif line.startswith("rustdesk_host="):
+                        self.custom_host.set_text(line.strip().split("=", 1)[1])
+                    elif line.startswith("rustdesk_key="):
+                        self.custom_key.set_text(line.strip().split("=", 1)[1])
+            except OSError:
+                pass
+            if mode in self.mode_buttons:
+                self.mode_buttons[mode].set_active(True)
+        in_background(lambda: run("carino-support", "status"), done)
+
+    def apply_support(self):
+        mode = next(m for m, b in self.mode_buttons.items() if b.get_active())
+        args = ["remote", mode]
+        if mode == "custom":
+            args += [self.custom_host.get_text().strip(), self.custom_key.get_text().strip()]
+
+        def done(res):
+            ok, out = res
+            self.message(out or ("Done." if ok else "It didn't work."), error=not ok)
+            self.refresh_support()
+        in_background(lambda: run("carino-support", *args, root=True), done)
+
+    # ---------------------------------------------------------------- Licence
+    def page_licence(self):
+        box = page("Licence")
+        self.licence_status = label("…")
+        box.pack_start(self.licence_status, False, False, 0)
+        row = Gtk.Box(spacing=8)
+        self.key_entry = Gtk.Entry(placeholder_text="CARI-XXXX-XXXX-XXXX-XXXX")
+        self.key_entry.set_width_chars(30)
+        row.pack_start(self.key_entry, False, False, 0)
+        row.pack_start(button("Activate", self.activate), False, False, 0)
+        box.pack_start(row, False, False, 0)
+        box.pack_start(label("CARI- keys activate Carino support over the internet. CISO- keys are for "
+                             "isolated organizations: they are checked on this device and connect nowhere.",
+                             "hint"), False, False, 0)
+        box.pack_start(Gtk.Separator(), False, False, 6)
+        box.pack_start(label(
+            "This device runs Carino Images, a modified version of Fedora Linux made by Carino Systems. "
+            "It is not provided or supported by the Fedora Project. Official, unmodified Fedora is "
+            "available at https://fedoraproject.org/.\n\n"
+            "Fedora is a trademark of Red Hat, LLC. The software is free and open source under the "
+            "licences of each package (rpm -qa --qf '%{NAME} %{LICENSE}\\n' lists them).", "hint"),
+            False, False, 0)
+        return box
+
+    def refresh_licence(self):
+        in_background(lambda: run("carino-support", "licence"),
+                      lambda res: self.licence_status.set_text(res[1]))
+
+    def activate(self):
+        key = self.key_entry.get_text().strip()
+        if not key:
+            return
+
+        def done(res):
+            ok, out = res
+            self.message(out, error=not ok)
+            if ok:
+                self.key_entry.set_text("")
+            self.refresh_licence()
+        self.licence_status.set_text("Activating…")
+        in_background(lambda: run("carino-support", "activate", key, root=True), done)
+
+    # ---------------------------------------------------------------- Wi-Fi
+    def page_wifi(self):
+        box = page("Wi-Fi", "Pick a network, type its password if it has one, and Connect.")
+        self.wifi_list = Gtk.ListBox()
+        box.pack_start(self.wifi_list, False, False, 0)
+        row = Gtk.Box(spacing=8)
+        self.wifi_pw = Gtk.Entry(placeholder_text="password", visibility=False)
+        row.pack_start(self.wifi_pw, False, False, 0)
+        row.pack_start(button("Connect", self.wifi_connect), False, False, 0)
+        row.pack_start(button("Refresh", self.refresh_wifi), False, False, 0)
+        row.pack_start(button("Advanced…", lambda: self.launch("nm-connection-editor")), False, False, 0)
+        box.pack_start(row, False, False, 0)
+        return box
+
+    def refresh_wifi(self):
+        def work():
+            return run("nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "device", "wifi", "list", "--rescan", "auto")
+
+        def done(res):
+            for c in self.wifi_list.get_children():
+                self.wifi_list.remove(c)
+            ok, out = res
+            seen = set()
+            for line in out.splitlines() if ok else []:
+                parts = line.replace("\\:", "\0").split(":")
+                if len(parts) < 4:
+                    continue
+                inuse, ssid, signal, sec = (p.replace("\0", ":") for p in parts[:4])
+                if not ssid or ssid in seen:
+                    continue
+                seen.add(ssid)
+                text = f"{'● ' if inuse == '*' else ''}{ssid}   {signal}%{'   🔒' if sec else ''}"
+                r = Gtk.ListBoxRow()
+                r.ssid = ssid
+                r.add(label(text, wrap=False))
+                self.wifi_list.add(r)
+            if not seen:
+                self.wifi_list.add(label("No Wi-Fi networks found (or no Wi-Fi on this device)." if ok else out, "hint"))
+            self.wifi_list.show_all()
+        in_background(work, done)
+
+    def wifi_connect(self):
+        r = self.wifi_list.get_selected_row()
+        if not r or not hasattr(r, "ssid"):
+            return self.message("Pick a network first.")
+        cmd = ["nmcli", "device", "wifi", "connect", r.ssid]
+        if self.wifi_pw.get_text():
+            cmd += ["password", self.wifi_pw.get_text()]
+
+        def done(res):
+            ok, out = res
+            self.message(f"Connected to {r.ssid}." if ok else out, error=not ok)
+            self.wifi_pw.set_text("")
+            self.refresh_wifi()
+        in_background(lambda: run(*cmd, timeout=60), done)
+
+    # ---------------------------------------------------------------- Sound and camera
+    def page_sound(self):
+        box = page("Sound and camera")
+        box.pack_start(label("Volume"), False, False, 0)
+        vol = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 5)
+        ok, out = run("wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@", timeout=5)
+        try:
+            vol.set_value(float(out.split()[1]) * 100)
+        except (IndexError, ValueError):
+            vol.set_value(50)
+        vol.connect("value-changed", lambda s: spawn("wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{s.get_value() / 100:.2f}"))
+        box.pack_start(vol, False, False, 0)
+        if shutil.which("pavucontrol"):
+            box.pack_start(button("Speakers and microphones…", lambda: self.launch("pavucontrol")), False, False, 0)
+        cams = []
+        for d in sorted(glob.glob("/sys/class/video4linux/video*")):
+            try:
+                name = open(os.path.join(d, "name")).read().strip()
+            except OSError:
+                continue
+            if name not in cams:
+                cams.append(name)
+        box.pack_start(label("Cameras: " + (", ".join(cams) if cams else "none found")), False, False, 0)
+        box.pack_start(label("Choose which camera and microphone a call uses in the meeting app's own settings.",
+                             "hint"), False, False, 0)
+        return box
+
+    # ---------------------------------------------------------------- Display
+    def page_display(self):
+        box = page("Display", "Resolution, size and which screen is the main one.")
+        if shutil.which("arandr"):
+            box.pack_start(button("Arrange screens…", lambda: self.launch("arandr")), False, False, 0)
+        box.pack_start(button("Same picture on every screen", self.mirror), False, False, 0)
+        box.pack_start(button("Automatic (best for each screen)", lambda: spawn("xrandr", "--auto")), False, False, 0)
+        return box
+
+    def mirror(self):
+        ok, out = run("xrandr", "--query", timeout=10)
+        outs = [ln.split()[0] for ln in out.splitlines() if " connected" in ln]
+        if len(outs) > 1:
+            cmd = ["xrandr", "--output", outs[0], "--auto"]
+            for o in outs[1:]:
+                cmd += ["--output", o, "--auto", "--same-as", outs[0]]
+            spawn(*cmd)
+
+    # ---------------------------------------------------------------- Updates
+    def page_updates(self):
+        box = page("Updates", "This device checks every week. A new system is installed while it "
+                              "shuts down or restarts, never in the middle of use.")
+        self.update_status = label("…")
+        box.pack_start(self.update_status, False, False, 0)
+        box.pack_start(button("Check now", self.update_now), False, False, 0)
+        return box
+
+    def refresh_updates(self):
+        in_background(lambda: run("carino-update", "status"), lambda res: self.update_status.set_text(res[1]))
+
+    def update_now(self):
+        self.update_status.set_text("Checking… this can take several minutes.")
+        in_background(lambda: run("carino-update", "now", root=True, timeout=3600),
+                      lambda res: self.update_status.set_text(res[1]))
+
+    # ---------------------------------------------------------------- Power
+    def page_power(self):
+        box = page("Power")
+        for text, cmd in (("Log out", ["loginctl", "terminate-session", os.environ.get("XDG_SESSION_ID", "self")]),
+                          ("Suspend", ["systemctl", "suspend"]),
+                          ("Restart", ["systemctl", "reboot"]),
+                          ("Shut down", ["systemctl", "poweroff"])):
+            box.pack_start(button(text, lambda c=cmd, t=text: self.confirm(t, c)), False, False, 0)
+        box.pack_start(label("Updates waiting are installed while the device shuts down or restarts.", "hint"),
+                       False, False, 0)
+        return box
+
+    def confirm(self, what, cmd):
+        d = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.QUESTION,
+                              buttons=Gtk.ButtonsType.OK_CANCEL, text=f"{what} now?")
+        if d.run() == Gtk.ResponseType.OK:
+            spawn(*cmd)
+        d.destroy()
+
+
+PIDFILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "carino-menu.pid")
+
+
+def running_menu():
+    """PID of the menu already running for this user, if any."""
+    try:
+        pid = int(open(PIDFILE).read().strip())
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            if b"carino-menu" in f.read():
+                return pid
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+class App(Gtk.Application):
+    """One menu per session: a second launch (the Windows key again) signals the first,
+    which shows or hides. No D-Bus needed, so it works in any X session."""
+
+    def __init__(self):
+        super().__init__(application_id="systems.carino.Menu", flags=Gio.ApplicationFlags.NON_UNIQUE)
+        self.win = None
+
+    def do_activate(self):
+        prov = Gtk.CssProvider()
+        prov.load_from_data(CSS)
+        from gi.repository import Gdk
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), prov,
+                                                 Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self.win = Menu(self)
+        self.hold()  # stay running while hidden, so the next press is instant
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, lambda: self.win.toggle() or True)
+        self.win.toggle()
+
+
+if __name__ == "__main__":
+    pid = running_menu()
+    if pid:
+        os.kill(pid, signal.SIGUSR1)
+        sys.exit(0)
+    with open(PIDFILE, "w") as f:
+        f.write(str(os.getpid()))
+    App().run(None)

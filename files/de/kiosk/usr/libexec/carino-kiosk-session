@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# carino-kiosk-session — the whole kiosk session (config/layers/de/kiosk.conf).
+#
+# Started by lightdm as the X session of the autologin `kiosk` account. It
+# never exits: if it did, lightdm would fall back to a greeter that nobody can
+# log in through.
+#
+# Every POLL seconds it makes sure that
+#   - the window manager is running (restarted if it died);
+#   - each app listed in /usr/share/carino-kiosk/apps.d/*.list has a window.
+#     No window means the app is not running, or it was closed to a tray icon
+#     (there is no tray here). `flatpak run` covers both: it starts the app, or
+#     asks the running instance to show its main window again.
+# Until the first-boot Flatpak install has delivered an app, a notice says so.
+
+set -u
+
+APPS_DIR=/usr/share/carino-kiosk/apps.d
+RC=/usr/share/carino-kiosk/openbox-rc.xml
+POLL="${CARINO_KIOSK_POLL:-5}"     # seconds between checks
+GRACE="${CARINO_KIOSK_GRACE:-30}"  # seconds an app gets to put up a window before it is launched again
+
+ids=() matches=() launched=() installed=()
+for list in "$APPS_DIR"/*.list; do
+  [[ -e "$list" ]] || continue
+  while read -r id match _; do
+    [[ -z "$id" || "$id" == \#* ]] && continue
+    match="${match:-$id}"
+    ids+=("$id")
+    matches+=("${match,,}")
+    launched+=("-$GRACE")
+    installed+=(0)
+  done < "$list"
+done
+
+# A kiosk screen must not blank or power down by itself.
+xset s off -dpms s noblank 2>/dev/null
+xsetroot -solid '#14110a' 2>/dev/null
+
+wm_pid=""
+notice_pid=""
+
+while :; do
+  if [[ -z "$wm_pid" ]] || ! kill -0 "$wm_pid" 2>/dev/null; then
+    openbox --config-file "$RC" &
+    wm_pid=$!
+    sleep 1 # let it take over the screen before anything opens a window
+  fi
+
+  # Window classes only (column 3 of `wmctrl -lx`), lower-cased, so a window
+  # title can never be mistaken for an app.
+  classes="$(wmctrl -lx 2>/dev/null | awk '{ print tolower($3) }')"
+
+  waiting=0
+  for i in "${!ids[@]}"; do
+    id="${ids[i]}"
+    # "No remote support" (carino-support remote none): RustDesk stays closed.
+    if [[ "$id" == com.rustdesk.RustDesk ]] && grep -qsx 'mode=none' /var/lib/carino-support/mode; then
+      continue
+    fi
+    if (( ! installed[i] )); then
+      if flatpak info "$id" >/dev/null 2>&1; then
+        installed[i]=1
+      else
+        waiting=1
+        continue
+      fi
+    fi
+    [[ "$classes" == *"${matches[i]}"* ]] && continue
+    (( SECONDS - launched[i] < GRACE )) && continue
+    launched[i]=$SECONDS
+    flatpak run "$id" >/dev/null 2>&1 &
+  done
+
+  if (( waiting )); then
+    if [[ -z "$notice_pid" ]] || ! kill -0 "$notice_pid" 2>/dev/null; then
+      xmessage -center -buttons '' -name carino-kiosk-notice \
+        "Setting up this device: downloading its apps.
+This needs an internet connection and can take several minutes." &
+      notice_pid=$!
+    fi
+  elif [[ -n "$notice_pid" ]]; then
+    kill "$notice_pid" 2>/dev/null
+    notice_pid=""
+  fi
+
+  sleep "$POLL"
+done

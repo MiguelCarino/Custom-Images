@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Carino Kiosk
+Comment=Runs only the apps this image lists
+Exec=/usr/libexec/carino-kiosk-session
+DesktopNames=carino-kiosk
