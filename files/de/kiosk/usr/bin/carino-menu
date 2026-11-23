@@ -42,7 +42,7 @@ LOGO = "/usr/share/plymouth/themes/carino/watermark.png"
 SUPPORT_CONF = "/usr/share/carino-support/support.conf"
 STATE = "/var/lib/carino-support"
 BROWSER = "org.gnome.Epiphany"
-WALLPAPERS = "/usr/share/backgrounds/carino/landscape"
+WALLPAPERS = "/usr/share/backgrounds/carino/3840x2160"
 WALLPAPER_SET = "/usr/libexec/carino-wallpaper"
 RUSTDESK = "com.rustdesk.RustDesk"
 KEYMAPS = [("us", "English (US)"), ("latam", "Spanish (Latin America)"), ("es", "Spanish (Spain)"),
@@ -59,6 +59,37 @@ NM_TYPES = {"ethernet": "Ethernet (cable)", "wifi": "Wi-Fi", "tun": "VPN", "wire
 
 CSS = b"""
 window, dialog, messagedialog, .bg { background: #14110a; color: #f2eee3; }
+/* A frameless window draws no border of its own: the edge is on its top box. */
+.carino-dialog > box { border: 2px solid #eab308; padding: 10px 8px 4px 8px; }
+.carino-dialog.error > box { border-color: #ef4444; }
+.carino-dialog .dialog-vbox, .carino-dialog box { background: #14110a; }
+.carino-dialog .dialog-mark { margin-bottom: 6px; }
+.carino-dialog .dialog-title { color: #eab308; font-size: 19px; font-weight: 800; }
+.carino-dialog.error .dialog-title { color: #f87171; }
+.carino-dialog label { color: #f2eee3; }
+.carino-dialog .dialog-action-area, .carino-dialog .dialog-action-box { padding: 6px 12px 12px 12px; }
+.carino-dialog { animation: carino-pop 220ms ease-out; }
+button.suggested-action { background: #eab308; border-color: #eab308; }
+button.suggested-action label { color: #14110a; font-weight: 700; }
+button.suggested-action:hover { background: #facc15; }
+/* Motion: things ease in and respond to the pointer. */
+@keyframes carino-pop { from { opacity: 0; } to { opacity: 1; } }
+@keyframes carino-rise { from { opacity: 0; margin-top: 14px; } to { opacity: 1; margin-top: 0; } }
+@keyframes carino-pulse { 0% { opacity: 1; } 50% { opacity: 0.45; } 100% { opacity: 1; } }
+.tile { animation: carino-rise 380ms ease-out; transition: background 200ms ease-out, border-color 200ms ease-out; }
+.tile image { transition: -gtk-icon-transform 200ms ease-out; }
+.tile:hover image { -gtk-icon-transform: scale(1.12); }
+.power { animation: carino-rise 480ms ease-out; }
+.power image { transition: -gtk-icon-transform 200ms ease-out, color 150ms; }
+.power:hover image { -gtk-icon-transform: scale(1.15); }
+button { transition: background 160ms ease-out, border-color 160ms ease-out; }
+.netstatus.down image { animation: carino-pulse 1.6s ease-in-out infinite; }
+.wall { transition: border-color 200ms ease-out, background 200ms ease-out; }
+.wall image { transition: -gtk-icon-transform 200ms ease-out; border: none; box-shadow: none; background: none; }
+.wall box, .wall label { border: none; box-shadow: none; background: none; }
+.wall:hover image { -gtk-icon-transform: scale(1.04); }
+.section, .title { animation: carino-pop 300ms ease-out; }
+stacksidebar row { transition: background 160ms ease-out; }
 dialog box, messagedialog box, .dialog-action-box { background: #14110a; }
 textview.log, textview.log text { background: #0b0905; color: #e8e2d0; font-family: monospace; font-size: 12px; }
 label { color: #f2eee3; }
@@ -87,7 +118,7 @@ label { color: #f2eee3; }
 .wall.chosen { border-color: #eab308; }
 .wall label { font-size: 12px; color: #b9b19c; }
 button { background: #241f14; background-image: none; color: #f2eee3; border: 1px solid #eab308;
-         border-radius: 8px; box-shadow: none; text-shadow: none; padding: 8px 14px; }
+         border-radius: 8px; box-shadow: none; text-shadow: none; -gtk-icon-shadow: none; padding: 8px 14px; }
 button label { color: #f2eee3; }
 button:hover { background: #3a3220; }
 button:active { background: #eab308; }
@@ -209,6 +240,7 @@ def install_translation():
     def add_buttons(self, *a):
         return orig_add(self, *(_(x) if isinstance(x, str) else x for x in a))
     Gtk.Dialog.add_buttons = add_buttons
+    wrap(Gtk.Dialog, "add_button", 0)
 
 
 # ------------------------------------------------------------------ helpers
@@ -661,9 +693,11 @@ class Page(Gtk.Box):
             self.adv_switch = sw
             self.pack_start(Gtk.Separator(), False, False, 8)
             self.pack_start(row(sw, label("Show advanced settings", "hint")), False, False, 0)
-            self.pack_start(self.adv, False, False, 0)
-            sw.connect("notify::active", lambda s, _: self.adv.set_visible(s.get_active()))
-            self.adv.set_no_show_all(True)
+            # Slides open and closed instead of popping in.
+            rev = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN, transition_duration=260)
+            rev.add(self.adv)
+            self.pack_start(rev, False, False, 0)
+            sw.connect("notify::active", lambda s, _: rev.set_reveal_child(s.get_active()))
         self.adv.pack_start(w, False, False, 0)
         w.show_all()
         return w
@@ -734,10 +768,43 @@ class Menu(Gtk.ApplicationWindow):
         self.show_all()
         self.present()
 
+    def brand(self, d, primary=None, title=None, error=False):
+        """Carino's look for a popup: no window frame, the mark on top, a gold edge (red for an error),
+        the title in gold and the main button in gold."""
+        d.set_decorated(False)
+        d.set_position(Gtk.WindowPosition.CENTER_ON_PARENT)
+        d.set_default_size(480, -1)
+        ctx = d.get_style_context()
+        ctx.add_class("carino-dialog")
+        if error:
+            ctx.add_class("error")
+        area = d.get_message_area() if isinstance(d, Gtk.MessageDialog) else d.get_content_area()
+        if isinstance(d, Gtk.MessageDialog):
+            kids = area.get_children()
+            if kids:
+                kids[0].get_style_context().add_class("dialog-title")
+        if title:
+            t = label(title, "dialog-title")
+            area.pack_start(t, False, False, 0)
+            area.reorder_child(t, 0)
+        mark = logo(150, 46)
+        mark.set_halign(Gtk.Align.START)
+        mark.get_style_context().add_class("dialog-mark")
+        area.pack_start(mark, False, False, 0)
+        area.reorder_child(mark, 0)
+        if primary is not None:
+            b = d.get_widget_for_response(primary)
+            if b:
+                b.get_style_context().add_class("suggested-action")
+                b.grab_focus()
+        d.show_all()
+        return d
+
     def message(self, text, error=False):
-        d = Gtk.MessageDialog(transient_for=self, modal=True, buttons=Gtk.ButtonsType.OK,
-                              message_type=Gtk.MessageType.ERROR if error else Gtk.MessageType.INFO, text=text)
-        d.run()
+        d = Gtk.MessageDialog(transient_for=self, modal=True, buttons=Gtk.ButtonsType.NONE, text=text,
+                              message_type=Gtk.MessageType.ERROR if error else Gtk.MessageType.INFO)
+        d.add_buttons("OK", Gtk.ResponseType.OK)
+        self.brand(d, Gtk.ResponseType.OK, error=error).run()
         d.destroy()
 
     def agree(self, title, text):
@@ -746,7 +813,7 @@ class Menu(Gtk.ApplicationWindow):
                               buttons=Gtk.ButtonsType.NONE, text=title)
         d.format_secondary_text(text)
         d.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "I agree", Gtk.ResponseType.OK)
-        ok = d.run() == Gtk.ResponseType.OK
+        ok = self.brand(d, Gtk.ResponseType.OK).run() == Gtk.ResponseType.OK
         d.destroy()
         return ok
 
@@ -863,10 +930,11 @@ class Menu(Gtk.ApplicationWindow):
                 for k, text in (("LINK_CONTACT", "Contact Carino"), ("LINK_LICENCE", "Licences"),
                                 ("LINK_SHOP", "Buy or renew")) if self.links.get(k)]
 
-    def confirm(self, what, cmd):
+    def confirm(self, what, cmd, button_text=None):
         d = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.QUESTION,
-                              buttons=Gtk.ButtonsType.OK_CANCEL, text=f"{what} now?")
-        if d.run() == Gtk.ResponseType.OK:
+                              buttons=Gtk.ButtonsType.NONE, text=f"{what} now?")
+        d.add_buttons("Cancel", Gtk.ResponseType.CANCEL, button_text or what, Gtk.ResponseType.OK)
+        if self.brand(d, Gtk.ResponseType.OK).run() == Gtk.ResponseType.OK:
             spawn(*cmd)
         d.destroy()
 
@@ -1184,6 +1252,13 @@ class Menu(Gtk.ApplicationWindow):
                   button("Same picture on every screen", self.mirror)))
         if os.path.isdir(WALLPAPERS) and os.access(WALLPAPER_SET, os.X_OK):
             p.add(label("Wallpaper", "section"))
+            self.wall_every = Gtk.ComboBoxText()
+            for mins, text in (("0", "Never"), ("5", "Every 5 minutes"), ("15", "Every 15 minutes"),
+                               ("30", "Every 30 minutes"), ("60", "Every hour"), ("1440", "Every day")):
+                self.wall_every.append(mins, text)
+            self.wall_every_handler = self.wall_every.connect(
+                "changed", lambda c: c.get_active_id() and spawn(WALLPAPER_SET, "--every", c.get_active_id()))
+            p.add(row(label("Change by itself"), self.wall_every))
             self.walls = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=4,
                                      column_spacing=10, row_spacing=10, homogeneous=True)
             p.add(self.walls)
@@ -1209,7 +1284,12 @@ class Menu(Gtk.ApplicationWindow):
         return p
 
     def refresh_wallpapers(self):
-        chosen = kv_line(os.path.join(GLib.get_user_config_dir(), "carino-kiosk", "wallpaper")) or "carino-01-sharp-gold"
+        ok, out = run(WALLPAPER_SET, "--status", timeout=5)
+        st = dict(ln.split("=", 1) for ln in out.splitlines() if "=" in ln) if ok else {}
+        chosen = st.get("chosen") or "carino-01-sharp-gold"
+        with self.wall_every.handler_block(self.wall_every_handler):
+            if not self.wall_every.set_active_id(st.get("every", "30")):
+                self.wall_every.set_active_id("30")
         for name, (b, _t) in self.wall_buttons.items():
             ctx = b.get_style_context()
             (ctx.add_class if name == chosen else ctx.remove_class)("chosen")
@@ -1293,7 +1373,7 @@ class Menu(Gtk.ApplicationWindow):
                 spawn("setxkbmap", kb)
                 spawn("localectl", "set-x11-keymap", kb)
             self.refresh_language()
-            self.confirm(f"Language: {name}. The apps change when you log out. Log out",
+            self.confirm(f"Language: {name}. The apps change when you log out. Log out", button_text="Log out", cmd=
                          ["loginctl", "terminate-session", os.environ.get("XDG_SESSION_ID", "self")])
         in_background(lambda: run("localectl", "set-locale", f"LANG={code}.UTF-8", timeout=30), done)
 
@@ -1477,7 +1557,7 @@ class Menu(Gtk.ApplicationWindow):
 
     def choose_machine(self, machines):
         """The licence is full: the device to remove from it (its id), or None."""
-        d = Gtk.Dialog(title="This licence is in use on every device it covers", transient_for=self, modal=True)
+        d = Gtk.Dialog(transient_for=self, modal=True)
         d.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Remove it and use this device", Gtk.ResponseType.OK)
         box = d.get_content_area()
         box.set_spacing(8)
@@ -1491,7 +1571,7 @@ class Menu(Gtk.ApplicationWindow):
             first = first or rb
             radios.append((rb, dev))
             box.pack_start(rb, False, False, 0)
-        d.show_all()
+        self.brand(d, Gtk.ResponseType.OK, title="This licence is in use on every device it covers")
         ok = d.run() == Gtk.ResponseType.OK
         pick = next((dev for rb, dev in radios if rb.get_active()), None) if ok else None
         d.destroy()
@@ -1520,14 +1600,14 @@ class Menu(Gtk.ApplicationWindow):
 
     def show_sent(self):
         def done(res):
-            d = Gtk.Dialog(title="What this device sends", transient_for=self, modal=True)
+            d = Gtk.Dialog(transient_for=self, modal=True)
             d.add_button("Close", Gtk.ResponseType.CLOSE)
             tv = Gtk.TextView(editable=False, monospace=True)
             tv.get_buffer().set_text(res[1])
             sc = Gtk.ScrolledWindow(min_content_height=420, min_content_width=620)
             sc.add(tv)
             d.get_content_area().pack_start(sc, True, True, 0)
-            d.show_all()
+            self.brand(d, Gtk.ResponseType.CLOSE, title="What this device sends")
             d.run()
             d.destroy()
         in_background(lambda: run("carino-support", "checkin", "--print", root=True), done)

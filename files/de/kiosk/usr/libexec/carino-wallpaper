@@ -1,53 +1,103 @@
 #!/usr/bin/env bash
 # carino-wallpaper — the kiosk's background (carino-menu › Settings › Display › Wallpaper).
 #
-#   carino-wallpaper           show the chosen wallpaper (or the default) in this screen's shape
-#   carino-wallpaper NAME      choose NAME and show it; "none" is the plain dark colour
-#   carino-wallpaper --list    the names
+#   carino-wallpaper             show the chosen wallpaper (or the default) in this screen's shape
+#   carino-wallpaper NAME        choose NAME and show it; "none" is the plain dark colour
+#   carino-wallpaper --next      the next design (what the session runs every few minutes)
+#   carino-wallpaper --every M   change by itself every M minutes; 0 never (default 30)
+#   carino-wallpaper --list      the names
+#   carino-wallpaper --status    chosen=NAME and every=MINUTES
 #
 # The images are Carino's set from the Branding repo (desktop-common layer,
-# /usr/share/backgrounds/carino): landscape/ at 3840x2160, portrait/ at 1080x1920. A screen taller
-# than wide gets the portrait one. The choice is kept per account in ~/.config/carino-kiosk/wallpaper.
+# /usr/share/backgrounds/carino/<W>x<H>/): the same designs at several canvases. The one closest to
+# the screen's shape is used (16:9, 16:10, 21:9 or portrait), so nothing important is cropped off.
+# The choices are kept per account in ~/.config/carino-kiosk/.
 set -u
 
 DIR=/usr/share/backgrounds/carino
-SAVED="${XDG_CONFIG_HOME:-$HOME/.config}/carino-kiosk/wallpaper"
+CONF="${XDG_CONFIG_HOME:-$HOME/.config}/carino-kiosk"
+SAVED="$CONF/wallpaper"
+EVERY="$CONF/wallpaper-every"
 DEFAULT=carino-01-sharp-gold
+DEFAULT_EVERY=30
 PLAIN='#14110a'
 
+names() {   # the designs, from the biggest canvas (every canvas holds the same ones)
+  local f n
+  for f in "$DIR"/3840x2160/*.png; do
+    [[ -e $f ]] || continue
+    n=${f##*/}
+    echo "${n%.png}"
+  done
+}
+
+known() { [[ $1 =~ ^[a-z0-9-]+$ && -e $DIR/3840x2160/$1.png ]]; }
+
+save() { mkdir -p "$CONF"; printf '%s\n' "$2" > "$1"; }
+
+every() {
+  local m
+  m=$(cat "$EVERY" 2>/dev/null || echo "$DEFAULT_EVERY")
+  [[ $m =~ ^[0-9]{1,5}$ ]] || m=$DEFAULT_EVERY
+  echo "$m"
+}
+
+name=$(cat "$SAVED" 2>/dev/null || true)
 case ${1:-} in
-  --list)
-    for f in "$DIR"/landscape/*.png; do
-      [[ -e $f ]] || continue
-      n=${f##*/}
-      echo "${n%.png}"
-    done
+  --list) names; exit 0 ;;
+  --status) echo "chosen=${name:-$DEFAULT}"; echo "every=$(every)"; exit 0 ;;
+  --every)
+    [[ ${2:-} =~ ^[0-9]{1,5}$ ]] || { echo "carino-wallpaper: --every takes minutes (0: never)" >&2; exit 1; }
+    save "$EVERY" "$2"
     exit 0
     ;;
-  "")
-    name=$(cat "$SAVED" 2>/dev/null || true)
+  --next)
+    [[ $name == none ]] && exit 0   # a plain background stays plain
+    mapfile -t all < <(names)
+    (( ${#all[@]} )) || exit 0
+    next=${all[0]}
+    for i in "${!all[@]}"; do
+      if [[ ${all[i]} == "${name:-$DEFAULT}" ]]; then
+        next=${all[(i + 1) % ${#all[@]}]}
+        break
+      fi
+    done
+    name=$next
+    save "$SAVED" "$name"
     ;;
+  "") ;;
   *)
     name=$1
-    if [[ $name != none ]] && ! [[ $name =~ ^[a-z0-9-]+$ && -e $DIR/landscape/$name.png ]]; then
+    if [[ $name != none ]] && ! known "$name"; then
       echo "carino-wallpaper: no wallpaper called $name (see carino-wallpaper --list)" >&2
       exit 1
     fi
-    mkdir -p "${SAVED%/*}"
-    printf '%s\n' "$name" > "$SAVED"
+    save "$SAVED" "$name"
     ;;
 esac
 
 if [[ ${name:-} == none ]]; then
   exec xsetroot -solid "$PLAIN"
 fi
-[[ -n ${name:-} && -e $DIR/landscape/$name.png ]] || name=$DEFAULT
+known "${name:-}" || name=$DEFAULT
 
+# The screen's shape: the first connected output's mode, else the whole screen.
 w=0 h=0
-read -r w h < <(xrandr --current 2>/dev/null | sed -n 's/.* current \([0-9]*\) x \([0-9]*\),.*/\1 \2/p')
-shape=landscape
-(( ${h:-0} > ${w:-0} )) && shape=portrait
-if [[ -e $DIR/$shape/$name.png ]] && command -v feh >/dev/null; then
-  exec feh --no-fehbg --bg-fill "$DIR/$shape/$name.png"
+read -r w h < <(xrandr --current 2>/dev/null |
+  sed -n 's/^[^ ]* connected[^0-9]* \([0-9]*\)x\([0-9]*\)+.*/\1 \2/p; s/.* current \([0-9]*\) x \([0-9]*\),.*/\1 \2/p' | head -1)
+best="" best_diff=""
+for d in "$DIR"/*x*/; do
+  d=${d%/}
+  [[ -e $d/$name.png ]] || continue
+  size=${d##*/}
+  # Compare shapes as ratios x1000, in integers: |dw/dh - w/h|.
+  diff=$(( (${size%x*} * 1000 / ${size#*x}) - ( ${w:-16} * 1000 / (${h:-9} > 0 ? ${h:-9} : 9) ) ))
+  diff=${diff#-}
+  if [[ -z $best_diff ]] || (( diff < best_diff )) || { (( diff == best_diff )) && [[ $size == 3840x2160 ]]; }; then
+    best=$d best_diff=$diff
+  fi
+done
+if [[ -n $best ]] && command -v feh >/dev/null; then
+  exec feh --no-fehbg --bg-fill "$best/$name.png"
 fi
 exec xsetroot -solid "$PLAIN"

@@ -63,6 +63,7 @@ xset s off -dpms s noblank 2>/dev/null
 xsetroot -solid '#14110a' 2>/dev/null
 /usr/libexec/carino-wallpaper 2>/dev/null
 screen_size="$(xrandr --current 2>/dev/null | head -1)"
+wall_since=$SECONDS
 
 wm_pid=""
 notice_pid=""
@@ -101,6 +102,12 @@ while :; do
     screen_size="$size"
     /usr/libexec/carino-wallpaper 2>/dev/null
   fi
+  # The wallpaper changes by itself (Settings › Display: every 30 minutes unless changed there).
+  wall_every=$(/usr/libexec/carino-wallpaper --status 2>/dev/null | sed -n 's/^every=//p')
+  if (( ${wall_every:-0} > 0 && SECONDS - wall_since >= wall_every * 60 )); then
+    wall_since=$SECONDS
+    /usr/libexec/carino-wallpaper --next 2>/dev/null
+  fi
 
   # Window classes only (column 3 of `wmctrl -lx`), lower-cased, so a window
   # title can never be mistaken for an app.
@@ -129,9 +136,14 @@ while :; do
 
   if (( waiting )); then
     if [[ -z "$notice_pid" ]] || ! kill -0 "$notice_pid" 2>/dev/null; then
-      xmessage -center -buttons '' -name carino-kiosk-notice \
-        "Setting up this device: downloading its apps.
+      if [[ -x /usr/libexec/carino-notice ]]; then
+        /usr/libexec/carino-notice "Setting up this device" \
+          "Downloading its apps. This needs an internet connection and can take several minutes." &
+      else
+        xmessage -center -buttons '' -name carino-kiosk-notice \
+          "Setting up this device: downloading its apps.
 This needs an internet connection and can take several minutes." &
+      fi
       notice_pid=$!
     fi
   elif [[ -n "$notice_pid" ]]; then

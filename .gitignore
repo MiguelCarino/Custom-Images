@@ -3,3 +3,4 @@ config/iso.toml
 output/
 __pycache__/
 *.pyc
+tests/kiosk/out/

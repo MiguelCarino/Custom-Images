@@ -15,9 +15,17 @@
     <center>yes</center>
   </placement>
   <theme>
-    <name>Clearlooks</name>
+    <!-- Carino's frames and pop-ups: /usr/share/themes/Carino/openbox-3/themerc -->
+    <name>Carino</name>
     <titleLayout>LMC</titleLayout>
     <keepBorder>yes</keepBorder>
+    <animateIconify>yes</animateIconify>
+    <font place="ActiveWindow"><name>Red Hat Display</name><size>11</size><weight>Bold</weight><slant>Normal</slant></font>
+    <font place="InactiveWindow"><name>Red Hat Display</name><size>11</size><weight>Bold</weight><slant>Normal</slant></font>
+    <font place="MenuHeader"><name>Red Hat Display</name><size>11</size><weight>Bold</weight><slant>Normal</slant></font>
+    <font place="MenuItem"><name>Red Hat Display</name><size>11</size><weight>Normal</weight><slant>Normal</slant></font>
+    <font place="ActiveOnScreenDisplay"><name>Red Hat Display</name><size>13</size><weight>Bold</weight><slant>Normal</slant></font>
+    <font place="InactiveOnScreenDisplay"><name>Red Hat Display</name><size>13</size><weight>Normal</weight><slant>Normal</slant></font>
   </theme>
   <desktops>
     <number>1</number>

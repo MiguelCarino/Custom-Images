@@ -1,0 +1,81 @@
+#!/usr/bin/python3 -I
+"""carino-notice: a Carino-styled notice on the kiosk's screen (de/kiosk layer).
+
+    carino-notice TITLE [TEXT]
+
+The mark, a gold title, the text and a spinner, centred, with no buttons: the kiosk session shows it
+while something happens by itself (the first-boot download of the apps) and kills it when that is
+done. Translated like the menu (/usr/share/carino-kiosk/i18n/<lang>.json, exact text only).
+"""
+import json
+import os
+import sys
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk, GdkPixbuf, GLib, Gtk  # noqa: E402
+
+LOGO = "/usr/share/plymouth/themes/carino/watermark.png"
+I18N_DIR = "/usr/share/carino-kiosk/i18n"
+CSS = b"""
+window { background: #14110a; border: 2px solid #eab308; }
+label { color: #f2eee3; font-size: 15px; }
+.title { color: #eab308; font-size: 22px; font-weight: 800; }
+spinner { color: #eab308; }
+window { animation: carino-pop 300ms ease-out; }
+@keyframes carino-pop { from { opacity: 0; } to { opacity: 1; } }
+"""
+
+
+def catalog():
+    lang = (os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or "").split(".")[0]
+    for name in (lang, lang.split("_")[0]):
+        if name and name not in ("C", "POSIX", "en"):
+            try:
+                with open(os.path.join(I18N_DIR, name + ".json"), encoding="utf-8") as f:
+                    return json.load(f)
+            except (OSError, ValueError):
+                pass
+    return {}
+
+
+def main():
+    if len(sys.argv) < 2:
+        print(__doc__.strip().splitlines()[2].strip(), file=sys.stderr)
+        return 2
+    tr = catalog()
+    title, text = (tr.get(x, x) for x in (sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else ""))
+    prov = Gtk.CssProvider()
+    prov.load_from_data(CSS)
+    Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), prov,
+                                             Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    w = Gtk.Window(title="Carino", decorated=False, resizable=False, skip_taskbar_hint=True)
+    w.set_wmclass("carino-kiosk-notice", "carino-kiosk-notice")
+    w.set_position(Gtk.WindowPosition.CENTER)
+    w.set_keep_above(True)
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin=32)
+    try:
+        box.pack_start(Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(LOGO, 220, 80, True)),
+                       False, False, 0)
+    except GLib.Error:
+        pass
+    t = Gtk.Label(label=title, wrap=True, max_width_chars=44, justify=Gtk.Justification.CENTER)
+    t.get_style_context().add_class("title")
+    box.pack_start(t, False, False, 0)
+    if text:
+        box.pack_start(Gtk.Label(label=text, wrap=True, max_width_chars=48, justify=Gtk.Justification.CENTER),
+                       False, False, 0)
+    spin = Gtk.Spinner(active=True)
+    spin.set_size_request(36, 36)
+    box.pack_start(spin, False, False, 6)
+    w.add(box)
+    w.connect("destroy", Gtk.main_quit)
+    w.show_all()
+    Gtk.main()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

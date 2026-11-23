@@ -8,11 +8,20 @@
   rebuilds the initramfs; the base layer adds the `rhgb quiet` kernel arguments.
 - **Kiosk menu › Licence:** the notice Fedora asks for (below).
 - **Wallpapers:** the ten designs of Branding's `wallpapers/` (`make_wallpapers.py`), in every image
-  with a screen (desktop-common, `/usr/share/backgrounds/carino/`): `landscape/` at 3840x2160 and
-  `portrait/` at 1080x1920, about 50 MB. The kiosk shows one behind its apps (`carino-wallpaper`, with
-  `feh`; Sharp gold by default, portrait on a screen taller than wide, redrawn when a screen changes)
-  and Settings › Display picks another or a plain background. To refresh them, re-render in Branding
-  and copy `out/3840x2160/` and `out/1080x1920/` over these folders.
+  with a screen (desktop-common, `/usr/share/backgrounds/carino/<W>x<H>/`): 3840x2160 (16:9),
+  1920x1200 (16:10), 2560x1080 (21:9) and 1080x1920 (portrait), about 75 MB. The kiosk shows one behind
+  its apps (`carino-wallpaper`, with `feh`), from the canvas closest to the screen's shape, redrawn when a
+  screen changes, and changes design by itself every 30 minutes. Settings › Display picks a design or a
+  plain background and how often it changes (never, 5 or 15 or 30 minutes, an hour, a day). To refresh
+  them, re-render in Branding and copy those four `out/` folders over these.
+- **Window frames and pop-ups (kiosk):** the openbox theme `Carino`
+  (`files/de/kiosk/usr/share/themes/Carino/openbox-3/themerc`, Red Hat Display titles): near-black
+  frames with a gold border and title, the same for Alt+Tab. The menu's own dialogs are frameless cards
+  with the mark, a gold edge (red for an error), a gold title and the main button in gold; the
+  first-boot notice is `carino-notice` (mark, title, spinner) instead of a grey `xmessage`.
+- **Motion (kiosk menu):** tiles and power buttons rise in, icons grow under the pointer, buttons fade
+  between states, advanced settings slide open, dialogs fade in, and the network status pulses while
+  there is no internet. GTK draws all of it; nothing needs a compositor.
 
 The logo PNG is rendered from Branding's `marks/carino.svg` with the Red Hat Display font (the
 brand's display face, OFL). To change it, edit the SVG in this doc's history (commit "Carino boot
@@ -57,3 +66,14 @@ packages, so it may still name Fedora while installing. That is unmodified Fedor
 
 This is a reading of the guidelines, not legal advice. For anything unclear, the Fedora Council
 answers trademark questions (legal@lists.fedoraproject.org).
+
+## Testing the kiosk
+
+`tests/kiosk/run.sh` lints every script in `files/` and `tests/` (ShellCheck), checks the Python
+programs parse, then, in a throwaway container from the built meeting image with this tree's files
+copied over it, runs the unit tests (`tests/kiosk/unit.py`: translations, sound outputs, network
+status, hardware, check-in, licence keys, the RustDesk password, logs, wallpapers, theme) and walks
+every Start and Settings page, the dialogs and the notice in English and Spanish, saving screenshots
+and contact sheets to `tests/kiosk/out/`. `--no-gui` skips the screenshots. Under the test's Xvfb a
+GTK program's second window paints black, so the dialogs are each drawn by their own program there
+(`tests/kiosk/dialog.py`).
