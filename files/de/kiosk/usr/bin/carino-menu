@@ -9,7 +9,9 @@ without a password (/etc/sudoers.d/carino-kiosk); everything else runs as the ki
 import glob
 import os
 import shutil
+import signal
 import subprocess
+import sys
 import threading
 
 import gi
@@ -28,10 +30,25 @@ window { background: #14110a; color: #f2eee3; }
 .hint { color: #b9b19c; }
 .big { font-size: 15px; padding: 12px 18px; }
 .danger { color: #f87171; }
+label { color: #f2eee3; }
 stacksidebar list { background: #1d1910; }
 stacksidebar row { padding: 10px 14px; }
-stacksidebar row:selected { background: #eab308; color: #14110a; }
-entry, textview text { background: #241f14; color: #f2eee3; }
+stacksidebar row label { color: #f2eee3; font-size: 15px; }
+stacksidebar row:selected { background: #eab308; }
+stacksidebar row:selected label { color: #14110a; font-weight: 700; }
+button { background: #241f14; background-image: none; color: #f2eee3; border: 1px solid #eab308;
+         border-radius: 8px; box-shadow: none; text-shadow: none; }
+button label { color: #f2eee3; }
+button:hover { background: #3a3220; }
+button:active { background: #eab308; }
+button:active label { color: #14110a; }
+radiobutton label, checkbutton label { color: #f2eee3; }
+radio { background: #241f14; border: 1px solid #eab308; color: #eab308; }
+radio:checked { background: #eab308; color: #14110a; }
+entry, textview text { background: #241f14; color: #f2eee3; border: 1px solid #5a4d2e; }
+list, list row { background: #1d1910; color: #f2eee3; }
+scale trough { background: #3a3220; }
+scale highlight { background: #eab308; }
 """
 
 
@@ -450,23 +467,46 @@ class Menu(Gtk.ApplicationWindow):
         d.destroy()
 
 
+PIDFILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "carino-menu.pid")
+
+
+def running_menu():
+    """PID of the menu already running for this user, if any."""
+    try:
+        pid = int(open(PIDFILE).read().strip())
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            if b"carino-menu" in f.read():
+                return pid
+    except (OSError, ValueError):
+        pass
+    return None
+
+
 class App(Gtk.Application):
+    """One menu per session: a second launch (the Windows key again) signals the first,
+    which shows or hides. No D-Bus needed, so it works in any X session."""
+
     def __init__(self):
-        super().__init__(application_id="systems.carino.Menu", flags=Gio.ApplicationFlags.FLAGS_NONE)
+        super().__init__(application_id="systems.carino.Menu", flags=Gio.ApplicationFlags.NON_UNIQUE)
         self.win = None
 
     def do_activate(self):
-        # Every launch (the Windows key) reaches the one running menu: it shows or hides.
-        if self.win is None:
-            prov = Gtk.CssProvider()
-            prov.load_from_data(CSS)
-            from gi.repository import Gdk
-            Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), prov,
-                                                     Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-            self.win = Menu(self)
-            self.hold()  # stay running while hidden, so the next press is instant
+        prov = Gtk.CssProvider()
+        prov.load_from_data(CSS)
+        from gi.repository import Gdk
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), prov,
+                                                 Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self.win = Menu(self)
+        self.hold()  # stay running while hidden, so the next press is instant
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, lambda: self.win.toggle() or True)
         self.win.toggle()
 
 
 if __name__ == "__main__":
+    pid = running_menu()
+    if pid:
+        os.kill(pid, signal.SIGUSR1)
+        sys.exit(0)
+    with open(PIDFILE, "w") as f:
+        f.write(str(os.getpid()))
     App().run(None)
