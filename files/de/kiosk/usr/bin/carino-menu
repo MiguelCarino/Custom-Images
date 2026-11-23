@@ -20,6 +20,7 @@ import glob
 import json
 import os
 import shutil
+import shlex
 import signal
 import subprocess
 import sys
@@ -69,6 +70,13 @@ label { color: #f2eee3; }
 .tile .sub { font-size: 12px; font-weight: 400; color: #b9b19c; }
 .tile image { color: #eab308; }
 .power { min-width: 130px; padding: 12px; }
+.power image { color: #eab308; }
+.power:hover image { color: #14110a; }
+.netstatus label { color: #b9b19c; font-size: 13px; }
+.netstatus image { color: #eab308; }
+.netstatus.down image, .netstatus.down label { color: #f59e0b; }
+.section { font-size: 15px; font-weight: 800; color: #eab308; margin-top: 10px; }
+.key { color: #b9b19c; }
 button { background: #241f14; background-image: none; color: #f2eee3; border: 1px solid #eab308;
          border-radius: 8px; box-shadow: none; text-shadow: none; padding: 8px 14px; }
 button label { color: #f2eee3; }
@@ -206,6 +214,162 @@ def themed_icon(names, size=64):
             img.set_pixel_size(size)
             return img
     return None
+
+
+def icon_button(text, icons, cb, *classes):
+    """A button with a symbolic icon above its text (the power buttons)."""
+    b = Gtk.Button()
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+    img = themed_icon(icons, 28)
+    if img:
+        box.pack_start(img, False, False, 0)
+    box.pack_start(Gtk.Label(label=text), False, False, 0)
+    b.add(box)
+    for c in classes:
+        b.get_style_context().add_class(c)
+    b.connect("clicked", lambda *_: cb())
+    return b
+
+
+def network_status():
+    """(icon, short text, connected to the internet) from NetworkManager: which connection carries the
+    traffic (cable, or Wi-Fi with its name and signal) and whether the internet answers."""
+    ok, out = run("nmcli", "-t", "-f", "TYPE,STATE,CONNECTION", "device", timeout=5)
+    if not ok:
+        return "network-offline-symbolic", "Network unknown", False
+    active = []
+    for line in out.splitlines():
+        parts = line.replace("\\:", "\0").split(":")
+        if len(parts) >= 3 and parts[1] == "connected" and parts[0] in ("ethernet", "wifi"):
+            active.append((parts[0], parts[2].replace("\0", ":")))
+    ok, conn = run("nmcli", "-t", "-f", "CONNECTIVITY", "general", timeout=5)
+    conn = conn.strip() if ok else "unknown"
+    online = conn in ("full", "unknown") and bool(active)
+    if not active:
+        return "network-offline-symbolic", "No network", False
+    kind, name = next((a for a in active if a[0] == "ethernet"), active[0])
+    if kind == "ethernet":
+        icon, text = ("network-wired-symbolic" if online else "network-wired-no-route-symbolic"), "Cable"
+    else:
+        ok, sig = run("nmcli", "-t", "-f", "ACTIVE,SIGNAL", "device", "wifi", "list", "--rescan", "no", timeout=5)
+        level = next((int(x.split(":")[1]) for x in sig.splitlines() if ok and x.startswith("yes:")
+                      and x.split(":")[1].isdigit()), 0)
+        strength = "excellent" if level >= 75 else "good" if level >= 50 else "ok" if level >= 25 else "weak"
+        icon = f"network-wireless-signal-{strength}-symbolic" if online else "network-no-route-symbolic"
+        text = f"Wi-Fi {name}" + (f" ({level}%)" if level else "")
+    if conn == "portal":
+        text += " · sign-in page waiting (open the Browser)"
+    elif conn == "limited":
+        text += " · no internet"
+    elif conn == "none":
+        text += " · no internet"
+    else:
+        text += " · internet"
+    return icon, text, online and conn != "portal"
+
+
+def hardware():
+    """[(what, value)] about the machine itself, read without root."""
+    hw = []
+    dmi = "/sys/class/dmi/id/"
+
+    def rd(f):
+        try:
+            return open(f).read().strip()
+        except OSError:
+            return ""
+    junk = {"", "to be filled by o.e.m.", "default string", "not specified", "none", "0", "system version"}
+    cpu, cores = "", 0
+    try:
+        for line in open("/proc/cpuinfo"):
+            if line.startswith("model name") and not cpu:
+                cpu = line.split(":", 1)[1].strip()
+            elif line.startswith("processor"):
+                cores += 1
+    except OSError:
+        pass
+    if cpu:
+        hw.append(("Processor", f"{cpu} ({cores} threads)" if cores else cpu))
+    try:
+        mem = {ln.split(":")[0]: int(ln.split()[1]) for ln in open("/proc/meminfo") if ln.split()[1:2]
+               and ln.split()[1].isdigit()}
+        hw.append(("Memory", f"{mem['MemTotal'] / 1048576:.1f} GB, {mem.get('MemAvailable', 0) / 1048576:.1f} GB free"))
+    except (OSError, KeyError, ValueError):
+        pass
+    gpus = []
+    ok, out = run("lspci", "-mm", timeout=5)  # names, when pciutils is there
+    for ln in out.splitlines() if ok else []:
+        try:
+            f = shlex.split(ln)
+        except ValueError:
+            continue
+        if len(f) >= 4 and f[1] in ("VGA compatible controller", "Display controller", "3D controller"):
+            gpus.append(f"{f[2].replace(' Corporation', '')} {f[3]}")
+    for card in [] if gpus else sorted(glob.glob("/sys/class/drm/card[0-9]")):
+        dev = os.path.join(card, "device")
+        vendor = {"0x8086": "Intel", "0x1002": "AMD", "0x10de": "NVIDIA", "0x1af4": "Virtual (virtio)",
+                  "0x1234": "Virtual (QEMU)", "0x15ad": "Virtual (VMware)"}.get(rd(dev + "/vendor"), rd(dev + "/vendor"))
+        try:
+            driver = os.path.basename(os.readlink(dev + "/driver"))
+        except OSError:
+            driver = ""
+        gpus.append(f"{vendor} {rd(dev + '/device')}" + (f" ({driver})" if driver else ""))
+    if gpus:
+        hw.append(("Graphics", ", ".join(gpus)))
+    ok, out = run("xrandr", "--query", timeout=5)
+    screens = []
+    for ln in out.splitlines() if ok else []:
+        if " connected" in ln:
+            bits = ln.split()
+            mode = next((b.split("+")[0] for b in bits[2:] if "x" in b and "+" in b), "off")
+            screens.append(f"{bits[0]} {mode}")
+    if screens:
+        hw.append(("Screens", ", ".join(screens)))
+    ok, out = run("lsblk", "-J", "-d", "-b", "-o", "NAME,MODEL,SIZE,TRAN,ROTA,TYPE", timeout=5)
+    try:
+        disks = [d for d in json.loads(out)["blockdevices"] if d.get("type") == "disk" and not d["name"].startswith("zram")]
+    except (ValueError, KeyError, TypeError):
+        disks = []
+    for d in disks:
+        kind = "NVMe" if d["name"].startswith("nvme") else ("hard disk" if d.get("rota") else (d.get("tran") or "disk").upper())
+        hw.append(("Disk", f"{(d.get('model') or d['name']).strip()}, {int(d.get('size') or 0) / 1e9:.0f} GB {kind}"))
+    try:
+        st = os.statvfs("/var")
+        hw.append(("Storage free", f"{st.f_bavail * st.f_frsize / 1e9:.0f} GB of {st.f_blocks * st.f_frsize / 1e9:.0f} GB"))
+    except OSError:
+        pass
+    cards = [ln.split("]:", 1)[1].strip() for ln in rd("/proc/asound/cards").splitlines() if "]:" in ln]
+    if cards:
+        hw.append(("Sound", ", ".join(cards)))
+    cams = []
+    for d in sorted(glob.glob("/sys/class/video4linux/video*")):
+        n = rd(d + "/name")
+        if n and n not in cams:
+            cams.append(n)
+    if cams:
+        hw.append(("Cameras", ", ".join(cams)))
+    for bat in glob.glob("/sys/class/power_supply/BAT*"):
+        hw.append(("Battery", f"{rd(bat + '/capacity')}% ({rd(bat + '/status').lower()})"))
+    board = " ".join(x for x in (rd(dmi + "board_vendor"), rd(dmi + "board_name")) if x.lower() not in junk)
+    if board:
+        hw.append(("Board", board))
+    bios = " ".join(x for x in (rd(dmi + "bios_vendor"), rd(dmi + "bios_version"), rd(dmi + "bios_date"))
+                    if x.lower() not in junk)
+    if bios:
+        hw.append(("Firmware (BIOS)", bios))
+    temps = []
+    for z in glob.glob("/sys/class/thermal/thermal_zone*"):
+        t = rd(z + "/temp")
+        if t.lstrip("-").isdigit() and rd(z + "/type") in ("x86_pkg_temp", "acpitz", "TCPU", "k10temp", "cpu-thermal"):
+            temps.append(int(t) / 1000)
+    if temps:
+        hw.append(("Temperature", f"{max(temps):.0f} °C"))
+    up = rd("/proc/uptime").split()
+    if up:
+        sec = int(float(up[0]))
+        hw.append(("Running for", f"{sec // 86400} d {sec % 86400 // 3600} h {sec % 3600 // 60} min" if sec >= 86400
+                   else f"{sec // 3600} h {sec % 3600 // 60} min"))
+    return hw
 
 
 def licence():
@@ -387,12 +551,15 @@ class Menu(Gtk.ApplicationWindow):
         self.connect("delete-event", lambda *_: self.hide() or True)
         self.refreshers = {}
         self.clocks = []
+        self.nets = []
         self.views = Gtk.Stack(transition_type=Gtk.StackTransitionType.SLIDE_LEFT_RIGHT)
         self.views.add_named(self.start_view(), "start")
         self.views.add_named(self.settings_view(), "settings")
         self.add(self.views)
         self.tick()
         GLib.timeout_add_seconds(15, self.tick)
+        self.refresh_net()
+        GLib.timeout_add_seconds(20, lambda: (self.get_visible() and self.refresh_net()) or True)
 
     # ---- basics
     def tick(self):
@@ -414,12 +581,24 @@ class Menu(Gtk.ApplicationWindow):
             return True
         return False
 
+    def refresh_net(self):
+        def done(res):
+            icon, text, online = res
+            for net, img, lab in self.nets:
+                img.set_from_icon_name(icon, Gtk.IconSize.BUTTON)
+                img.set_pixel_size(20)
+                lab.set_text(text)
+                ctx = net.get_style_context()
+                (ctx.remove_class if online else ctx.add_class)("down")
+        in_background(network_status, done)
+
     def toggle(self):
         if self.get_visible():
             self.hide()
             return
         self.views.set_visible_child_name("start")
         self.refresh_start()
+        self.refresh_net()
         self.show_all()
         self.present()
 
@@ -471,6 +650,17 @@ class Menu(Gtk.ApplicationWindow):
         times.pack_start(date, False, False, 0)
         self.clocks.append((clock, date))
         head.pack_end(times, False, False, 12)
+        net = Gtk.Button(valign=Gtk.Align.CENTER, relief=Gtk.ReliefStyle.NONE)
+        net.get_style_context().add_class("netstatus")
+        nbox = Gtk.Box(spacing=8)
+        nimg, ntext = Gtk.Image.new_from_icon_name("network-offline-symbolic", Gtk.IconSize.BUTTON), Gtk.Label(label="…")
+        nimg.set_pixel_size(20)
+        nbox.pack_start(nimg, False, False, 0)
+        nbox.pack_start(ntext, False, False, 0)
+        net.add(nbox)
+        net.connect("clicked", lambda *_: self.open_settings("network"))  # the details are one click away
+        self.nets.append((net, nimg, ntext))
+        head.pack_end(net, False, False, 0)
         return head
 
     # ---- Start: apps, then Browser and Settings, then power
@@ -485,11 +675,14 @@ class Menu(Gtk.ApplicationWindow):
         self.start_sound = SoundControls()
         box.pack_start(self.start_sound, False, False, 6)
         power = Gtk.Box(spacing=12, margin=18, halign=Gtk.Align.CENTER)
-        for text, cmd in (("Log out", ["loginctl", "terminate-session", os.environ.get("XDG_SESSION_ID", "self")]),
-                          ("Suspend", ["systemctl", "suspend"]),
-                          ("Restart", ["systemctl", "reboot"]),
-                          ("Shut down", ["systemctl", "poweroff"])):
-            power.pack_start(button(text, lambda c=cmd, t=text: self.confirm(t, c), "power"), False, False, 0)
+        for text, icons, cmd in (
+                ("Log out", ["system-log-out-symbolic"],
+                 ["loginctl", "terminate-session", os.environ.get("XDG_SESSION_ID", "self")]),
+                ("Suspend", ["weather-clear-night-symbolic", "media-playback-pause-symbolic"], ["systemctl", "suspend"]),
+                ("Restart", ["system-reboot-symbolic", "view-refresh-symbolic"], ["systemctl", "reboot"]),
+                ("Shut down", ["system-shutdown-symbolic"], ["systemctl", "poweroff"])):
+            power.pack_start(icon_button(text, icons, lambda c=cmd, t=text: self.confirm(t, c), "power"),
+                             False, False, 0)
         box.pack_start(power, False, False, 0)
         box.pack_start(label("Updates waiting are installed while the device shuts down or restarts.", "hint",
                              xalign=0.5), False, False, 12)
@@ -586,7 +779,7 @@ class Menu(Gtk.ApplicationWindow):
         p = Page(None)
         p.add(row(logo(260, 115), center=True))
         self.about_name = p.add(label("…", "big", xalign=0.5))
-        self.about = p.add(label("…", selectable=True))
+        self.about = p.add(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4))
         self.name_entry = Gtk.Entry(placeholder_text="meeting-room-1")
         p.add_adv(label("Rename this device: letters, digits and dashes. Its name on Carino's support network stays "
                         "the one it had when the licence was entered."))
@@ -597,25 +790,46 @@ class Menu(Gtk.ApplicationWindow):
     def refresh_about(self):
         self.about_name.set_text(GLib.get_host_name())
 
-        def done(res):
+        def work():
+            ok, out = run("carino-support", "checkin", "--print", root=True)
             try:
-                h = json.loads(res[1])
+                h = json.loads(out) if ok else {}
             except ValueError:
-                return self.about.set_text(res[1])
+                h = {}
+            return h, hardware(), network_status()
+
+        def done(res):
+            h, hw, (_icon, net_text, _online) = res
             lic = licence()
-            lines = [f"Model: {' '.join(x for x in (h.get('vendor'), h.get('model')) if x) or 'unknown'}",
-                     f"Serial number: {h.get('serial', 'unknown')}",
-                     f"System: {h.get('os', 'unknown')}", f"Image: {h.get('image', 'unknown')}", ""]
-            for nic in h.get("interfaces", []):
-                kind = "Wi-Fi" if nic.get("wireless") else "Ethernet"
-                lines.append(f"{kind} {nic.get('name')}: {', '.join(nic.get('addrs') or []) or 'not connected'}"
-                             f"   MAC {nic.get('mac', '—')}")
-            lines += [f"Gateway: {h.get('gateway', '—')}   DNS: {', '.join(h.get('dns') or []) or '—'}", "",
-                      f"Licence: {lic.get('key', 'none')}" + (f", {lic.get('org')}" if lic.get("org") else ""),
-                      f"Remote support: {dict(carino='Carino Systems', public='RustDesk public servers', custom='own RustDesk server').get(remote_mode(), 'off')}",
-                      f"Support network: {h.get('vpn_ip', 'not connected')}   RustDesk ID: {h.get('rustdesk_id', '—')}"]
-            self.about.set_text("\n".join(lines))
-        in_background(lambda: run("carino-support", "checkin", "--print", root=True), done)
+            sections = [
+                ("Device", [("Model", " ".join(x for x in (h.get("vendor"), h.get("model")) if x) or "unknown"),
+                            ("Serial number", h.get("serial", "unknown")),
+                            ("System", h.get("os", "unknown")), ("Image", h.get("image", "unknown")),
+                            ("Kernel", os.uname().release)]),
+                ("Hardware", hw),
+                ("Network", [("Status", net_text)]
+                 + [(("Wi-Fi " if nic.get("wireless") else "Cable ") + nic.get("name", ""),
+                     f"{', '.join(nic.get('addrs') or []) or 'not connected'}   MAC {nic.get('mac', '—')}")
+                    for nic in h.get("interfaces", [])]
+                 + [("Gateway", h.get("gateway", "—")), ("DNS", ", ".join(h.get("dns") or []) or "—")]),
+                ("Support", [("Licence", lic.get("key", "none") + (f", {lic['org']}" if lic.get("org") else "")),
+                             ("Remote support", dict(carino="Carino Systems", public="RustDesk public servers",
+                                                     custom="own RustDesk server").get(remote_mode(), "off")),
+                             ("Support network", h.get("vpn_ip", "not connected")),
+                             ("RustDesk ID", h.get("rustdesk_id", "—"))]),
+            ]
+            clear(self.about)
+            for title, rows in sections:
+                self.about.pack_start(label(title, "section"), False, False, 0)
+                grid = Gtk.Grid(column_spacing=16, row_spacing=3)
+                for i, (k, v) in enumerate(rows):
+                    key = label(k, "key")
+                    key.set_size_request(150, -1)  # the same column in every section
+                    grid.attach(key, 0, i, 1, 1)
+                    grid.attach(label(str(v), selectable=True), 1, i, 1, 1)
+                self.about.pack_start(grid, False, False, 0)
+            self.about.show_all()
+        in_background(work, done)
 
     def set_name(self):
         name = self.name_entry.get_text().strip().lower()
