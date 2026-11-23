@@ -24,6 +24,8 @@
 # Remote support starts OFF. Every mode but "none" needs a licence first ("carino" an online
 # one), and turning it on asks the person to acknowledge what it allows: add --yes when they
 # already did (the Carino menu asks in its own dialog).
+#   carino-support nolicence               record that this device is used without a licence:
+#                                          no remote support and nothing sent (until a licence)
 #   carino-support checkin [--print]       send this machine's host data to Carino now
 #                                          (--print: show it, send nothing)
 #   carino-support join VPNKEY [NAME]      technicians: join the VPN with a raw Headscale key
@@ -197,7 +199,9 @@ set -- "${args[@]}"
 case "${1:-status}" in
   status)
     lic=$(get licence key)
-    if [[ -z $lic ]]; then
+    if [[ -z $lic && $(get licence choice) == none ]]; then
+      echo "Licence:          none, by choice: no remote support"
+    elif [[ -z $lic ]]; then
       echo "Licence:          none (carino-support activate KEY)"
     elif [[ $(get licence type) == isolated ]]; then
       echo "Licence:          $lic, Isolated Supported Organization"
@@ -299,6 +303,17 @@ Both can be turned off at any time in Settings › Remote support."
     ;;
   licence|license)
     "$0" status | head -1
+    ;;
+  nolicence)
+    need_root nolicence
+    [[ -z $(get licence key) ]] || die "this device has a licence; remove it first (carino-support remove)"
+    acknowledge "Without a licence there is no remote support: nobody can connect to this device and it sends nothing to Carino. A licence can be added later."
+    install -d -m 755 "$STATE"
+    set_mode none
+    set_monitoring off
+    printf 'choice=none\ndeclined=%s\n' "$(date +%F)" > "$STATE/licence"
+    chmod 644 "$STATE/licence"
+    echo "This device is used without a licence. Remote support is off."
     ;;
   remove)
     need_root remove

@@ -60,6 +60,10 @@ Technicians can still join a device by hand with a raw Headscale key:
 
 ## Remote modes (the customer's choice)
 
+**Licence first, then options.** Settings › Licence and support first asks for a choice: enter a
+licence, or continue without one (`sudo carino-support nolicence`: recorded, everything stays off, a
+licence can be entered later). Remote options only appear once there is a licence.
+
 **Remote support starts off.** On a new device `carino-support-init.service` sets mode `none` on
 first boot: the support account is disabled, RustDesk has no server and the kiosk keeps it closed.
 Nothing else is possible until a licence is entered. Turning any mode on asks the person to agree

@@ -1,15 +1,16 @@
 #!/usr/bin/python3 -I
 """carino-menu: the kiosk's Start menu, opened and closed with the Windows key (de/kiosk layer).
 
-Start: the clock, then the kiosk's apps on the first row, Browser and Settings on the next,
-then Log out, Suspend, Restart and Shut down.
+Start: the clock, then the kiosk's apps on the first row, Browser and Settings on the next, the
+speaker and microphone (which one, and how loud), then Log out, Suspend, Restart and Shut down.
 Settings: About this device (the mark, its name and everything about it), Network (every
-interface, its connection type and settings), Date and time, Sound and camera, Display,
-Keyboard, Remote support, Licence, Updates. Each page is simple first; "Show advanced
-settings" reveals what a technician needs.
+interface, cable and Wi-Fi alike, its connection type and settings), Date and time, Sound and
+camera, Display, Keyboard, Licence and support, Updates. Each page is simple first; "Show
+advanced settings" reveals what a technician needs.
 
-Remote support is off until a licence is entered; turning any of it on asks the person to
-agree first (carino-support gets --yes only after they did).
+Licence and support shows no remote options until there is a licence: first the choice between
+entering one and continuing without one. Turning any of it on asks the person to agree first
+(carino-support gets --yes only after they did).
 
 Root-only changes go through `sudo -n carino-support` / `sudo -n carino-update` (allowed for
 the kiosk account in /etc/sudoers.d/carino-kiosk); networks, power, the device name, time and
@@ -194,6 +195,77 @@ def remote_mode():
     return kv(f"{STATE}/mode").get("mode", "none")
 
 
+def audio_devices(kind):
+    """[(name, description, volume %)] of the speakers ("sink") or microphones ("source"), and the default's
+    name. Through pactl, which talks to PipeWire."""
+    ok, out = run("pactl", "-f", "json", "list", kind + "s", timeout=10)
+    try:
+        items = json.loads(out) if ok else []
+    except ValueError:
+        items = []
+    devs = []
+    for d in items:
+        if kind == "source" and (d.get("monitor_of_sink") not in (None, "n/a") or d.get("name", "").endswith(".monitor")):
+            continue  # a speaker's echo, not a microphone
+        vol = 0
+        for ch in (d.get("volume") or {}).values():
+            try:
+                vol = int(str(ch.get("value_percent", "0")).rstrip("%"))
+            except ValueError:
+                pass
+            break
+        devs.append((d.get("name", ""), d.get("description") or d.get("name", ""), vol))
+    ok, default = run("pactl", "get-default-" + kind, timeout=5)
+    return devs, (default.strip() if ok else "")
+
+
+class SoundControls(Gtk.Grid):
+    """Speaker and microphone: which one, and how loud. Used on Start and in Settings."""
+
+    def __init__(self):
+        super().__init__(column_spacing=10, row_spacing=8, halign=Gtk.Align.CENTER)
+        self.parts = {}
+        for i, (kind, text) in enumerate((("sink", "Speaker"), ("source", "Microphone"))):
+            combo = Gtk.ComboBoxText()
+            combo.set_size_request(280, -1)
+            scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 5)
+            scale.set_size_request(260, -1)
+            scale.set_value_pos(Gtk.PositionType.RIGHT)
+            ch = combo.connect("changed", lambda c, k=kind: self.pick(k, c.get_active_id()))
+            sh = scale.connect("value-changed", lambda sc, k=kind: spawn(
+                "pactl", f"set-{k}-volume", f"@DEFAULT_{k.upper()}@", f"{int(sc.get_value())}%"))
+            self.attach(label(text), 0, i, 1, 1)
+            self.attach(combo, 1, i, 1, 1)
+            self.attach(scale, 2, i, 1, 1)
+            self.parts[kind] = (combo, scale, ch, sh)
+        self.none = label("No speakers or microphones found.", "hint")
+        self.attach(self.none, 0, 2, 3, 1)
+
+    def pick(self, kind, name):
+        if name:
+            run("pactl", f"set-default-{kind}", name, timeout=5)  # calls and sounds now go there
+            self.refresh()
+
+    def refresh(self):
+        def done(res):
+            found = False
+            for kind, (devs, default) in res.items():
+                combo, scale, ch, sh = self.parts[kind]
+                with combo.handler_block(ch), scale.handler_block(sh):
+                    combo.remove_all()
+                    for name, desc, vol in devs:
+                        combo.append(name, desc)
+                        if name == default:
+                            scale.set_value(vol)
+                    if default:
+                        combo.set_active_id(default)
+                combo.set_sensitive(bool(devs))
+                scale.set_sensitive(bool(devs))
+                found = found or bool(devs)
+            self.none.set_visible(not found)
+        in_background(lambda: {k: audio_devices(k) for k in ("sink", "source")}, done)
+
+
 class Page(Gtk.Box):
     """A Settings page: simple controls first, the advanced ones behind a switch."""
 
@@ -335,6 +407,8 @@ class Menu(Gtk.ApplicationWindow):
         box.pack_start(self.banner, False, False, 0)
         self.tiles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18, margin=24, valign=Gtk.Align.CENTER)
         box.pack_start(self.tiles, True, True, 0)
+        self.start_sound = SoundControls()
+        box.pack_start(self.start_sound, False, False, 6)
         power = Gtk.Box(spacing=12, margin=18, halign=Gtk.Align.CENTER)
         for text, cmd in (("Log out", ["loginctl", "terminate-session", os.environ.get("XDG_SESSION_ID", "self")]),
                           ("Suspend", ["systemctl", "suspend"]),
@@ -360,6 +434,7 @@ class Menu(Gtk.ApplicationWindow):
         return b
 
     def refresh_start(self):
+        self.start_sound.refresh()
         clear(self.tiles)
         mode = remote_mode()
         apps = [a for a in kiosk_apps() if not (a == RUSTDESK and mode == "none")]
@@ -413,7 +488,7 @@ class Menu(Gtk.ApplicationWindow):
             ("about", "About this device", self.page_about), ("network", "Network", self.page_network),
             ("time", "Date and time", self.page_time), ("sound", "Sound and camera", self.page_sound),
             ("display", "Display", self.page_display), ("keyboard", "Keyboard", self.page_keyboard),
-            ("support", "Remote support", self.page_support), ("licence", "Licence", self.page_licence),
+            ("licence", "Licence and support", self.page_licence),
             ("updates", "Updates", self.page_updates),
         ):
             sc = Gtk.ScrolledWindow()
@@ -660,16 +735,8 @@ class Menu(Gtk.ApplicationWindow):
 
     # Sound and camera
     def page_sound(self):
-        p = Page("Sound and camera")
-        p.add(label("Volume"))
-        vol = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 5)
-        ok, out = run("wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@", timeout=5)
-        try:
-            vol.set_value(float(out.split()[1]) * 100)
-        except (IndexError, ValueError):
-            vol.set_value(50)
-        vol.connect("value-changed", lambda s: spawn("wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{s.get_value() / 100:.2f}"))
-        p.add(vol)
+        p = Page("Sound and camera", "Where sound comes out, which microphone listens, and how loud.")
+        self.page_sound_controls = p.add(SoundControls())
         cams = []
         for d in sorted(glob.glob("/sys/class/video4linux/video*")):
             try:
@@ -679,9 +746,10 @@ class Menu(Gtk.ApplicationWindow):
             if name not in cams:
                 cams.append(name)
         p.add(label("Cameras: " + (", ".join(cams) if cams else "none found")))
-        p.add(label("A call uses the camera and microphone chosen in the meeting app's own settings.", "hint"))
+        p.add(label("A call may also pick its own camera, speaker and microphone in the meeting app's settings.", "hint"))
         if shutil.which("pavucontrol"):
-            p.add_adv(button("Speakers, microphones and levels…", lambda: self.launch("pavucontrol")))
+            p.add_adv(button("Every device and level…", lambda: self.launch("pavucontrol")))
+        self.refreshers["sound"] = lambda: self.page_sound_controls.refresh()
         return p
 
     # Display
@@ -720,19 +788,23 @@ class Menu(Gtk.ApplicationWindow):
             spawn("setxkbmap", code)
             self.after(["localectl", "set-x11-keymap", code], f"Keyboard layout: {code}.")
 
-    # Remote support: off until a licence; every change that lets someone in is agreed to first
-    def page_support(self):
-        p = Page("Remote support")
-        self.support_status = p.add(label("…"))
-        self.support_nolic = p.add(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8))
-        self.support_nolic.pack_start(label("This device has no licence.", "big"), False, False, 0)
-        self.support_nolic.pack_start(label(
-            "Add a licence to get remote support: help through RustDesk with Carino's relay, Carino's private support "
-            "network (VPN), and monitoring of this device."), False, False, 0)
-        self.support_nolic.pack_start(row(button("Add a licence", lambda: self.open_settings("licence"))), False, False, 0)
+    # Licence and support. No remote options until there is a licence: first the choice between entering
+    # one and using the device without one; without one, nobody can connect and nothing is sent.
+    def page_licence(self):
+        p = Page("Licence and support")
+        self.lic_title = p.add(label("…", "big"))
+        self.lic_text = p.add(label("…"))
+        # entering a licence (shown while there is none)
+        self.enter_box = p.add(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8))
+        self.key_entry = Gtk.Entry(placeholder_text="CARI-XXXX-XXXX-XXXX-XXXX", width_chars=30)
+        self.enter_box.pack_start(row(self.key_entry, button("Activate", self.activate)), False, False, 0)
+        self.decline_row = row(button("Continue without a licence", self.decline))
+        self.enter_box.pack_start(self.decline_row, False, False, 0)
+        # what a licence turns on (shown once there is one)
         self.support_opts = p.add(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10))
+        self.support_opts.pack_start(label("Who may connect to this screen", "title"), False, False, 0)
         self.mode_buttons, group = {}, None
-        for mode, text in (("none", "Off: nobody can connect to this device"),
+        for mode, text in (("none", "Nobody: remote support off"),
                            ("carino", "Carino Systems supports this device"),
                            ("public", "Without Carino: RustDesk with its public servers")):
             rb = Gtk.RadioButton.new_with_label_from_widget(group, text)
@@ -747,38 +819,69 @@ class Menu(Gtk.ApplicationWindow):
         self.support_opts.pack_start(label("RustDesk asks the person at the screen to accept each connection, unless "
                                            "an unattended password was set in RustDesk's own settings.", "hint"),
                                      False, False, 0)
+        self.remove_row = p.add(row(button("Remove the licence from this device", self.remove_licence)))
+        p.add(row(*self.link_buttons()))
+        # advanced
         self.mode_buttons["custom"] = Gtk.RadioButton.new_with_label_from_widget(group, "Without Carino: our own RustDesk server")
         self.custom_host = Gtk.Entry(placeholder_text="rustdesk.example.com")
         self.custom_key = Gtk.Entry(placeholder_text="server public key (id_ed25519.pub)", width_chars=46)
-        self.support_adv = [p.add_adv(self.mode_buttons["custom"]), p.add_adv(row(label("Server"), self.custom_host)),
-                            p.add_adv(row(label("Key"), self.custom_key)),
-                            p.add_adv(button("Apply our own server", self.apply_support))]
-        self.support_page = p
-        self.refreshers["support"] = self.refresh_support
+        self.adv_licensed = [p.add_adv(self.mode_buttons["custom"]), p.add_adv(row(label("Server"), self.custom_host)),
+                             p.add_adv(row(label("Key"), self.custom_key)),
+                             p.add_adv(button("Apply our own server", self.apply_support))]
+        self.adv_online = [p.add_adv(row(button("Send this device's details to Carino now", self.checkin_now),
+                                         button("Show what is sent", self.show_sent)))]
+        p.add_adv(label("CISO- keys are for isolated organizations: checked on this device, nothing connects.", "hint"))
+        p.add_adv(label(
+            "This device runs Carino Images, a modified version of Fedora Linux made by Carino Systems. It is not "
+            "provided or supported by the Fedora Project. Official, unmodified Fedora is available at "
+            "https://fedoraproject.org/. Fedora is a trademark of Red Hat, LLC. The software is free and open source "
+            "under the licences of each package.", "hint"))
+        self.refreshers["licence"] = self.refresh_licence
         return p
 
-    def refresh_support(self):
+    def refresh_licence(self):
         lic = licence()
-        has = bool(lic.get("key"))
-        self.support_nolic.set_visible(not has)
+        has, declined = bool(lic.get("key")), lic.get("choice") == "none"
+        online = lic.get("type") == "online"
+        brings = ("A licence brings remote support: help through RustDesk with Carino's relay, Carino's private "
+                  "support network (VPN), and monitoring of this device. The device and its data are yours, with or "
+                  "without one.")
+        if not has and not declined:
+            self.lic_title.set_text("This device has no licence.")
+            self.lic_text.set_text(brings + "\n\nEnter a licence, or continue without one.")
+        elif not has:
+            self.lic_title.set_text("Used without a licence.")
+            self.lic_text.set_text("Remote support is off: nobody can connect to this device and it sends nothing to "
+                                   "Carino. " + brings.split(". The device")[0] + ". Enter one at any time.")
+        else:
+            self.lic_title.set_text("Licensed" + (f" to {lic['org']}" if lic.get("org") else "")
+                                    if lic.get("type") != "isolated" else "Isolated Supported Organization")
+            self.lic_text.set_text("…")
+            in_background(lambda: run("carino-support", "status"), lambda r: self.lic_text.set_text(r[1]))
+        self.enter_box.set_visible(not has)
+        self.decline_row.set_visible(not has and not declined)
         self.support_opts.set_visible(has)
-        for w in self.support_adv:
-            w.set_sensitive(has)
-        adv_row = self.support_page.adv_switch.get_parent()
-        adv_row.set_visible(has)  # nothing advanced to show before there is a licence
-        if not has:
-            self.support_page.adv_switch.set_active(False)
-        self.mode_buttons["carino"].set_sensitive(lic.get("type") == "online")
-        self.monitoring_row.set_visible(lic.get("type") == "online")
+        self.remove_row.set_visible(has)
+        for w in self.adv_licensed:
+            w.set_visible(has)
+        for w in self.adv_online:
+            w.set_visible(has and online)
+        self.mode_buttons["carino"].set_sensitive(online)
+        self.monitoring_row.set_visible(online)
         m = kv(f"{STATE}/mode")
         self.custom_host.set_text(m.get("rustdesk_host", ""))
         self.custom_key.set_text(m.get("rustdesk_key", ""))
         self.mode_buttons.get(m.get("mode", "none"), self.mode_buttons["none"]).set_active(True)
         with self.monitoring.handler_block(self.monitoring_handler):
             self.monitoring.set_state(m.get("monitoring") == "on")
-        self.support_status.set_visible(has)  # without a licence, the message above says it all
-        if has:
-            in_background(lambda: run("carino-support", "status"), lambda r: self.support_status.set_text(r[1]))
+
+    def decline(self):
+        if not self.agree("Use this device without a licence?",
+                          "There will be no remote support: nobody can connect to this device and it sends nothing "
+                          "to Carino. You can enter a licence at any time."):
+            return
+        self.after(["carino-support", "nolicence", "--yes"], "This device is used without a licence.",
+                   self.refresh_licence, root=True)
 
     def apply_support(self):
         mode = next(m for m, b in self.mode_buttons.items() if b.get_active())
@@ -797,54 +900,20 @@ class Menu(Gtk.ApplicationWindow):
                             "and control its screen. Carino can't connect.")}
         if mode in texts:
             if not self.agree(*texts[mode]):
-                return self.refresh_support()
+                return self.refresh_licence()
             args.append("--yes")
-        self.after(args, "Remote support changed.", self.refresh_support, root=True)
+        self.after(args, "Remote support changed.", self.refresh_licence, root=True)
 
     def set_monitoring(self, _switch, on):
         if on and not self.agree("Turn on monitoring?",
                                  "Once a day this device will send Carino its details: name, make, model, serial number, "
                                  "system version, network addresses and RustDesk ID. Never passwords, files or anything "
                                  "typed."):
-            self.refresh_support()
+            self.refresh_licence()
             return True
         args = ["carino-support", "monitoring", "on" if on else "off"] + (["--yes"] if on else [])
-        self.after(args, "Monitoring is on." if on else "Monitoring is off.", self.refresh_support, root=True)
+        self.after(args, "Monitoring is on." if on else "Monitoring is off.", self.refresh_licence, root=True)
         return False
-
-    # Licence
-    def page_licence(self):
-        p = Page("Licence", "A licence gives this device Carino support and monitoring. The device and its data are "
-                            "yours, with or without one.")
-        self.licence_status = p.add(label("…"))
-        self.key_entry = Gtk.Entry(placeholder_text="CARI-XXXX-XXXX-XXXX-XXXX", width_chars=30)
-        p.add(row(self.key_entry, button("Activate", self.activate)))
-        p.add(row(*self.link_buttons()))
-        self.remove_row = p.add(row(button("Remove the licence from this device", self.remove_licence)))
-        p.add_adv(label("CISO- keys are for isolated organizations: checked on this device, nothing connects."))
-        p.add_adv(row(button("Send this device's details to Carino now", self.checkin_now),
-                      button("Show what is sent", self.show_sent)))
-        p.add_adv(label(
-            "This device runs Carino Images, a modified version of Fedora Linux made by Carino Systems. It is not "
-            "provided or supported by the Fedora Project. Official, unmodified Fedora is available at "
-            "https://fedoraproject.org/. Fedora is a trademark of Red Hat, LLC. The software is free and open source "
-            "under the licences of each package.", "hint"))
-        self.refreshers["licence"] = self.refresh_licence
-        return p
-
-    def refresh_licence(self):
-        self.remove_row.set_visible(bool(licence().get("key")))
-        if not licence().get("key"):
-            self.licence_status.set_text("This device has no licence. Enter one below to get remote support: help "
-                                         "through RustDesk with Carino's relay, Carino's private support network (VPN), "
-                                         "and monitoring of this device.")
-            return
-
-        def done(res):
-            keep = [ln.strip() for ln in res[1].splitlines()
-                    if not ln.startswith(("Remote support", "Support VPN", "Monitoring"))]
-            self.licence_status.set_text("\n".join(ln.replace("Licence:", "").strip() for ln in keep))
-        in_background(lambda: run("carino-support", "status"), done)
 
     def activate(self):
         key = self.key_entry.get_text().strip()
@@ -857,13 +926,13 @@ class Menu(Gtk.ApplicationWindow):
                 "screen to accept, and over SSH on Carino's private support network.\n"
                 "• Once a day this device will send Carino its details: name, make, model, serial number, system "
                 "version, network addresses and RustDesk ID. Never passwords, files or anything typed.\n\n"
-                "Both can be turned off at any time in Settings › Remote support."):
+                "Both can be turned off at any time here, in Licence and support."):
             return
         self.run_activate(key, isolated)
 
     def run_activate(self, key, isolated, replace=None):
         """Activate; when every device of the licence is in use, ask which one this device replaces."""
-        self.licence_status.set_text("Activating… this takes up to a minute.")
+        self.lic_text.set_text("Activating… this takes up to a minute.")
         cmd = ["carino-support", "activate", key, "--yes"] + (["--replace", replace] if replace else [])
 
         def done(res):
@@ -915,7 +984,7 @@ class Menu(Gtk.ApplicationWindow):
                           "support network and sends nothing more. Its place on the licence is freed for another "
                           "device. The device and its data stay as they are."):
             return
-        self.licence_status.set_text("Removing…")
+        self.lic_text.set_text("Removing…")
 
         def done(res):
             ok, out = res
