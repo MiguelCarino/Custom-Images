@@ -1,0 +1,11 @@
+[Unit]
+Description=Carino weekly update
+
+[Timer]
+OnCalendar=weekly
+# A machine that was off when it was due catches up at the next boot.
+Persistent=true
+RandomizedDelaySec=6h
+
+[Install]
+WantedBy=timers.target

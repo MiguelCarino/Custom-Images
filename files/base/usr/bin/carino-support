@@ -1,0 +1,229 @@
+#!/usr/bin/env bash
+# carino-support — licence and remote support on this machine (docs/REMOTE-SUPPORT.md).
+#
+#   carino-support status                  licence, remote mode, VPN
+#   carino-support activate KEY            enter a licence key:
+#                                            CARI-…  Carino support: activates online, joins
+#                                                    Carino's support VPN, remote mode "carino"
+#                                            CISO-…  isolated organization: checked offline,
+#                                                    nothing connects anywhere
+#   carino-support remote carino           Carino supports this machine (RustDesk via
+#                                          rus.carino.systems, SSH certificates, support VPN)
+#   carino-support remote public           no Carino: RustDesk uses its public servers
+#   carino-support remote custom HOST KEY  no Carino: RustDesk uses your own server
+#   carino-support remote none             no remote support at all (RustDesk doesn't run
+#                                          in the kiosk, Carino can't connect)
+#   carino-support join VPNKEY [NAME]      technicians: join the VPN with a raw Headscale key
+#   carino-support off | on                same as "remote none" | "remote carino"
+#
+# The image carries only public values (/usr/share/carino-support/support.conf).
+# State: /var/lib/carino-support/{mode,licence} (readable by everyone, written as root).
+
+set -euo pipefail
+
+CONF=/usr/share/carino-support/support.conf
+STATE=/var/lib/carino-support
+ACCOUNT=carino-support
+RUSTDESK_ID=com.rustdesk.RustDesk
+# shellcheck source=/dev/null
+. "$CONF"
+ACTIVATE_URL=${ACTIVATE_URL:-$VPN_URL/activate}
+
+need_root() {
+  (( EUID == 0 )) || { echo "carino-support $1: run it with sudo" >&2; exit 1; }
+}
+die() { echo "carino-support: $*" >&2; exit 1; }
+
+get() {   # get FILE KEY: value of KEY=… in a state file (never sourced)
+  [[ -r $STATE/$1 ]] || return 0
+  sed -n "s/^$2=//p" "$STATE/$1" | head -1
+}
+
+# ---------------------------------------------------------------- licence keys
+# PREFIX-XXXX-XXXX-XXXX-XXXX, Crockford base32 (no I L O U). The last character
+# is a check over the rest (catches typos offline). Characters 12-15 are a tag
+# only Carino can verify (keyed with Carino's secret); the machine never needs it.
+B32=0123456789ABCDEFGHJKMNPQRSTVWXYZ
+
+normalize_key() {   # upper-case, drop spaces and dashes, Crockford look-alikes
+  local k=${1^^}
+  k=${k//[[:space:]-]/}
+  local prefix=${k:0:4} body=${k:4}
+  body=${body//O/0}; body=${body//I/1}; body=${body//L/1}
+  printf '%s%s' "$prefix" "$body"
+}
+
+check_char() {   # check_char PREFIXDATA -> the check character
+  local h
+  h=$(printf '%s' "$1" | sha256sum)
+  printf '%s' "${B32:$(( 16#${h:0:2} % 32 )):1}"
+}
+
+valid_key() {   # valid_key NORMALIZED -> 0 when the pattern and check character match
+  local k=$1
+  [[ $k =~ ^(CARI|CISO)[0-9A-HJKMNP-TV-Z]{16}$ ]] || return 1
+  [[ ${k:19:1} == "$(check_char "${k:0:19}")" ]]
+}
+
+pretty_key() { local k=$1; printf '%s-%s-%s-%s-%s' "${k:0:4}" "${k:4:4}" "${k:8:4}" "${k:12:4}" "${k:16:4}"; }
+
+# ---------------------------------------------------------------- RustDesk
+rustdesk_files() {   # every RustDesk2.toml to keep in step: kiosk/users + /etc/skel
+  local h
+  for h in /var/home/* /etc/skel; do
+    [[ -d $h ]] || continue
+    [[ $h == /etc/skel || -d $h/.var/app/$RUSTDESK_ID || $h == /var/home/kiosk ]] || continue
+    printf '%s\n' "$h/.var/app/$RUSTDESK_ID/config/rustdesk/RustDesk2.toml"
+  done
+}
+
+rustdesk_set() {   # rustdesk_set HOST KEY (both empty: RustDesk's public servers)
+  local host=$1 key=$2 f dir owner tmp
+  while IFS= read -r f; do
+    dir=${f%/*}
+    owner=$(stat -c %U "${f%%/.var/*}")
+    install -d -m 700 -o "$owner" -g "$owner" "$dir"
+    tmp=$(mktemp)
+    # Keep everything else RustDesk saved; replace only the server settings.
+    if [[ -f $f ]]; then
+      grep -v -E "^(rendezvous_server|custom-rendezvous-server|relay-server|api-server|key) *=" "$f" > "$tmp" || true
+    fi
+    if [[ -n $host ]]; then
+      if grep -q '^\[options\]' "$tmp"; then
+        sed -i "/^\[options\]/a custom-rendezvous-server = '$host'\nrelay-server = '$host'\nkey = '$key'" "$tmp"
+      else
+        printf "\n[options]\ncustom-rendezvous-server = '%s'\nrelay-server = '%s'\nkey = '%s'\n" "$host" "$host" "$key" >> "$tmp"
+      fi
+    fi
+    install -m 600 -o "$owner" -g "$owner" "$tmp" "$f"
+    rm -f "$tmp"
+  done < <(rustdesk_files)
+  # RustDesk reads its settings at start: restart it (the kiosk session brings it back).
+  pkill -f "$RUSTDESK_ID" 2>/dev/null || true
+}
+
+# ---------------------------------------------------------------- Carino access
+carino_access() {   # carino_access on|off: the SSH support account and the VPN
+  if [[ $1 == on ]]; then
+    chage -E -1 "$ACCOUNT"
+    if [[ -s /var/lib/tailscale/tailscaled.state ]]; then
+      systemctl enable --now tailscaled.service   # reconnects by itself
+    fi
+  else
+    chage -E 0 "$ACCOUNT"
+    pkill -u "$ACCOUNT" 2>/dev/null || true
+    systemctl disable --now tailscaled.service 2>/dev/null || true
+  fi
+}
+
+set_mode() {   # set_mode MODE [HOST KEY]
+  install -d -m 755 "$STATE"
+  case $1 in
+    carino) carino_access on;  rustdesk_set "$RUSTDESK_SERVER" "$RUSTDESK_KEY" ;;
+    public) carino_access off; rustdesk_set "" "" ;;
+    custom) carino_access off; rustdesk_set "$2" "$3" ;;
+    none)   carino_access off; pkill -f "$RUSTDESK_ID" 2>/dev/null || true ;;
+  esac
+  {
+    echo "mode=$1"
+    [[ $1 == custom ]] && printf 'rustdesk_host=%s\nrustdesk_key=%s\n' "$2" "$3"
+  } > "$STATE/mode.new"
+  chmod 644 "$STATE/mode.new"; mv "$STATE/mode.new" "$STATE/mode"
+}
+
+describe_mode() {
+  case ${1:-carino} in
+    carino) echo "Carino support (RustDesk via $RUSTDESK_SERVER, Carino can connect)" ;;
+    public) echo "No Carino: RustDesk public servers" ;;
+    custom) echo "No Carino: own RustDesk server $(get mode rustdesk_host)" ;;
+    none)   echo "No remote support" ;;
+    *)      echo "$1" ;;
+  esac
+}
+
+vpn_join() {   # vpn_join HEADSCALE_KEY NAME
+  systemctl enable --now tailscaled.service
+  # --accept-dns=false: the customer's own DNS stays untouched.
+  tailscale up --login-server "$VPN_URL" --authkey "$1" --hostname "$2" --accept-dns=false --reset
+}
+
+# ---------------------------------------------------------------- commands
+case "${1:-status}" in
+  status)
+    lic=$(get licence key)
+    if [[ -z $lic ]]; then
+      echo "Licence:          none (carino-support activate KEY)"
+    elif [[ $(get licence type) == isolated ]]; then
+      echo "Licence:          $lic, Isolated Supported Organization"
+    else
+      echo "Licence:          $lic, $(get licence org) ($(get licence status))"
+    fi
+    echo "Remote support:   $(describe_mode "$(get mode mode)")"
+    if systemctl is-active --quiet tailscaled.service && ip=$(tailscale ip -4 2>/dev/null | head -1) && [[ -n $ip ]]; then
+      echo "Support VPN:      connected as $ip"
+    else
+      echo "Support VPN:      not connected"
+    fi
+    ;;
+  activate)
+    need_root activate
+    [[ -n ${2:-} ]] || die "usage: carino-support activate KEY"
+    k=$(normalize_key "$2")
+    valid_key "$k" || die "that key is not valid. Check it for typos (keys look like CARI-XXXX-XXXX-XXXX-XXXX)."
+    pk=$(pretty_key "$k")
+    install -d -m 755 "$STATE"
+    if [[ $k == CISO* ]]; then
+      printf 'key=%s\ntype=isolated\nstatus=offline licence\nactivated=%s\n' "$pk" "$(date +%F)" > "$STATE/licence"
+      chmod 644 "$STATE/licence"
+      echo "Licence $pk saved: Isolated Supported Organization. Nothing connects anywhere."
+      exit 0
+    fi
+    name=${3:-$(hostname -s)}
+    resp=$(curl -fsS -m 30 -H 'Content-Type: application/json' \
+      --data "$(jq -cn --arg key "$pk" --arg host "$name" '{key: $key, host: $host}')" \
+      "$ACTIVATE_URL" 2>&1) || {
+        printf 'key=%s\ntype=online\nstatus=not activated yet\n' "$pk" > "$STATE/licence"; chmod 644 "$STATE/licence"
+        die "couldn't reach Carino to activate ($ACTIVATE_URL). The key is saved; try again when the internet works."; }
+    org=$(jq -r '.org // empty' <<<"$resp"); authkey=$(jq -r '.authkey // empty' <<<"$resp")
+    [[ -n $authkey ]] || die "Carino refused the key: $(jq -r '.error // "unknown reason"' <<<"$resp" 2>/dev/null || echo "$resp")"
+    org=${org//[$'\n=']/ }
+    printf 'key=%s\ntype=online\norg=%s\nstatus=activated, VPN not joined yet\n' "$pk" "$org" > "$STATE/licence"
+    chmod 644 "$STATE/licence"
+    # A failed join can be retried with the same key: Carino counts one seat per machine name.
+    vpn_join "$authkey" "$name" || die "activated, but joining Carino's VPN failed. Try again; it won't use another seat."
+    printf 'key=%s\ntype=online\norg=%s\nstatus=active\nactivated=%s\n' "$pk" "$org" "$(date +%F)" > "$STATE/licence"
+    set_mode carino
+    echo "Activated for $org. Carino support is on."
+    ;;
+  licence|license)
+    "$0" status | head -1
+    ;;
+  remote)
+    need_root remote
+    case ${2:-} in
+      carino|public|none) set_mode "$2" ;;
+      custom)
+        host=${3:-} key=${4:-}
+        [[ $host =~ ^[A-Za-z0-9.-]+(:[0-9]{1,5})?$ ]] || die "custom needs a server name, like rustdesk.example.com"
+        [[ $key =~ ^[A-Za-z0-9+/=]{20,100}$ ]] || die "custom needs the server's public key (the contents of id_ed25519.pub)"
+        set_mode custom "$host" "$key" ;;
+      *) die "usage: carino-support remote carino|public|none|custom HOST KEY" ;;
+    esac
+    echo "Remote support: $(describe_mode "$2")"
+    ;;
+  join)
+    need_root join
+    [[ -n ${2:-} ]] || die "usage: carino-support join VPNKEY [NAME]"
+    name=${3:-$(hostname -s)}
+    vpn_join "$2" "$name"
+    echo "Joined $VPN_URL as $name ($(tailscale ip -4 | head -1))"
+    ;;
+  off) "$0" remote none ;;
+  on)  "$0" remote carino ;;
+  -h|--help|help)
+    sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'
+    ;;
+  *)
+    die "unknown command: $1 (try carino-support --help)"
+    ;;
+esac
