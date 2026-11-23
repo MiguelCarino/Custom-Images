@@ -1,9 +1,18 @@
-// The kiosk account (autologin, no password) may change Wi-Fi and use the power
-// actions from the Carino menu, while it is the active local session.
+// The kiosk account (autologin, no password) may change what the Carino menu's Settings
+// change, while it is the active local session: networks (Wi-Fi and Ethernet), power,
+// the device name, date, time and time zone, and the keyboard layout.
 polkit.addRule(function (action, subject) {
     if (subject.user !== "kiosk" || !subject.local || !subject.active) return;
-    if (action.id.indexOf("org.freedesktop.NetworkManager.") === 0) return polkit.Result.YES;
-    if (action.id.indexOf("org.freedesktop.login1.power-off") === 0 ||
-        action.id.indexOf("org.freedesktop.login1.reboot") === 0 ||
-        action.id.indexOf("org.freedesktop.login1.suspend") === 0) return polkit.Result.YES;
+    var id = action.id;
+    if (id.indexOf("org.freedesktop.NetworkManager.") === 0) return polkit.Result.YES;
+    if (id.indexOf("org.freedesktop.login1.power-off") === 0 ||
+        id.indexOf("org.freedesktop.login1.reboot") === 0 ||
+        id.indexOf("org.freedesktop.login1.suspend") === 0) return polkit.Result.YES;
+    if (id === "org.freedesktop.hostname1.set-static-hostname" ||
+        id === "org.freedesktop.hostname1.set-hostname" ||
+        id === "org.freedesktop.hostname1.set-machine-info") return polkit.Result.YES;
+    if (id === "org.freedesktop.timedate1.set-timezone" ||
+        id === "org.freedesktop.timedate1.set-ntp" ||
+        id === "org.freedesktop.timedate1.set-time") return polkit.Result.YES;
+    if (id === "org.freedesktop.locale1.set-keyboard") return polkit.Result.YES;
 });
