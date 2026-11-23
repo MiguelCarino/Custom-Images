@@ -27,6 +27,10 @@ case "${1:-status}" in
       os="check failed: $(tail -1 <<<"$out")"
     fi
     if command -v flatpak >/dev/null; then
+      # The translations to keep (images with a screen): an update downloads any that are missing.
+      if [[ -r /usr/share/fedora-images/flatpak-languages ]]; then
+        flatpak config --system --set languages "$(< /usr/share/fedora-images/flatpak-languages)" || true
+      fi
       if flatpak update --system -y --noninteractive >/dev/null 2>&1; then apps="up to date"; else apps="update failed"; fi
     fi
     printf 'checked=%s\nsystem=%s\napps=%s\n' "$(date '+%Y-%m-%d %H:%M')" "$os" "$apps" > "$STATUS.new"

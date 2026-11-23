@@ -33,6 +33,12 @@ fi
 flatpak remote-add --if-not-exists flathub \
   https://dl.flathub.org/repo/flathub.flatpakrepo
 
+# Translations for every language a person can pick (carino-menu › Settings › Language), not
+# only the one this machine first booted in.
+if [[ -r /usr/share/fedora-images/flatpak-languages ]]; then
+  flatpak config --system --set languages "$(< /usr/share/fedora-images/flatpak-languages)"
+fi
+
 if (( ${#apps[@]} > 0 )); then
   echo "flatpak-setup: installing ${#apps[@]} app(s): ${apps[*]}"
   # Install one by one so a single bad id does not abort the rest.

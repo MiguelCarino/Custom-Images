@@ -107,6 +107,7 @@ is off as shipped. Turn it on only when the customer agrees, with a different pa
 carino-support status
 sudo carino-support remote none    # or: off
 sudo carino-support remote carino  # or: on
+sudo carino-support logs           # this boot's warnings and errors (also: Settings › Logs)
 ```
 
 ## Where the private keys are

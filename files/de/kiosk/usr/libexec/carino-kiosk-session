@@ -33,6 +33,15 @@ for list in "$APPS_DIR"/*.list; do
   done < "$list"
 done
 
+# The language chosen in the menu (localectl set-locale writes /etc/locale.conf). lightdm keeps
+# the one it started with, so the session reads it itself: a new language takes a log out.
+if [[ -r /etc/locale.conf ]]; then
+  set -a
+  # shellcheck source=/dev/null
+  . /etc/locale.conf
+  set +a
+fi
+
 # A kiosk screen must not blank or power down by itself.
 xset s off -dpms s noblank 2>/dev/null
 xsetroot -solid '#14110a' 2>/dev/null

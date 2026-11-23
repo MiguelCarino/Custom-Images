@@ -30,6 +30,10 @@
 #                                          (--print: show it, send nothing)
 #   carino-support join VPNKEY [NAME]      technicians: join the VPN with a raw Headscale key
 #   carino-support off | on                same as "remote none" | "remote carino --yes"
+#   carino-support logs [WHAT] [LINES]     this boot's system log (read only), newest last.
+#                                          WHAT: problems (default: warnings and errors), all,
+#                                          updates, network, support, apps, previous (last boot's
+#                                          problems). LINES: how many, default 300, at most 5000
 #
 # The image carries only public values (/usr/share/carino-support/support.conf).
 # State: /var/lib/carino-support/{mode,licence} (readable by everyone, written as root).
@@ -385,8 +389,28 @@ Both can be turned off at any time in Settings › Remote support."
       *) die "usage: carino-support monitoring on|off" ;;
     esac
     ;;
+  logs)
+    need_root logs
+    lines=${3:-300}
+    if ! [[ $lines =~ ^[0-9]{1,4}$ ]] || (( lines < 1 || lines > 5000 )); then
+      die "logs: LINES is a number from 1 to 5000"
+    fi
+    j=(journalctl --no-pager -o short-iso -n "$lines")
+    case ${2:-problems} in
+      problems) "${j[@]}" -b -p warning ;;
+      all)      "${j[@]}" -b ;;
+      updates)  "${j[@]}" -b -u carino-update.service -u bootc-fetch-apply-updates.service -u flatpak-setup.service \
+                  -u ostree-finalize-staged.service -u rpm-ostreed.service ;;
+      network)  "${j[@]}" -b -u NetworkManager.service -u systemd-resolved.service -u wpa_supplicant.service ;;
+      support)  "${j[@]}" -b -u tailscaled.service -u sshd.service -u carino-checkin.service \
+                  -u carino-support-init.service ;;
+      apps)     "${j[@]}" -b _UID="$(id -u kiosk 2>/dev/null || echo 1000)" ;;  # the kiosk session and its apps
+      previous) "${j[@]}" -b -1 -p warning ;;
+      *) die "logs: WHAT is problems, all, updates, network, support, apps or previous" ;;
+    esac
+    ;;
   -h|--help|help)
-    sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'
     ;;
   *)
     die "unknown command: $1 (try carino-support --help)"

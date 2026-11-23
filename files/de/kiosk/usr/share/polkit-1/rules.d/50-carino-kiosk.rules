@@ -1,6 +1,6 @@
 // The kiosk account (autologin, no password) may change what the Carino menu's Settings
 // change, while it is the active local session: networks (Wi-Fi and Ethernet), power,
-// the device name, date, time and time zone, and the keyboard layout.
+// the device name, date, time and time zone, the language and the keyboard layout.
 polkit.addRule(function (action, subject) {
     if (subject.user !== "kiosk" || !subject.local || !subject.active) return;
     var id = action.id;
@@ -14,5 +14,6 @@ polkit.addRule(function (action, subject) {
     if (id === "org.freedesktop.timedate1.set-timezone" ||
         id === "org.freedesktop.timedate1.set-ntp" ||
         id === "org.freedesktop.timedate1.set-time") return polkit.Result.YES;
-    if (id === "org.freedesktop.locale1.set-keyboard") return polkit.Result.YES;
+    if (id === "org.freedesktop.locale1.set-keyboard" ||
+        id === "org.freedesktop.locale1.set-locale") return polkit.Result.YES;
 });

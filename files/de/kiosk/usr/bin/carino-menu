@@ -5,7 +5,7 @@ Start: the clock, then the kiosk's apps on the first row, Browser and Settings o
 speaker and microphone (which one, and how loud), then Log out, Suspend, Restart and Shut down.
 Settings: About this device (the mark, its name and everything about it), Network (every
 interface, cable and Wi-Fi alike, its connection type and settings), Date and time, Sound and
-camera, Display, Keyboard, Licence and support, Updates. Each page is simple first; "Show
+camera, Display, Language, Keyboard, Licence and support, Updates, Logs. Each page is simple first; "Show
 advanced settings" reveals what a technician needs.
 
 Licence and support shows no remote options until there is a licence: first the choice between
@@ -14,7 +14,7 @@ entering one and continuing without one. Turning any of it on asks the person to
 
 Root-only changes go through `sudo -n carino-support` / `sudo -n carino-update` (allowed for
 the kiosk account in /etc/sudoers.d/carino-kiosk); networks, power, the device name, time and
-keyboard through polkit (50-carino-kiosk.rules). Everything else runs as the kiosk user.
+language and keyboard through polkit (50-carino-kiosk.rules). Everything else runs as the kiosk user.
 """
 import glob
 import json
@@ -24,6 +24,7 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 
 import gi
 
@@ -41,12 +42,19 @@ RUSTDESK = "com.rustdesk.RustDesk"
 KEYMAPS = [("us", "English (US)"), ("latam", "Spanish (Latin America)"), ("es", "Spanish (Spain)"),
            ("gb", "English (UK)"), ("br", "Portuguese (Brazil)"), ("fr", "French"), ("de", "German"),
            ("it", "Italian")]
+# Language (shown in itself), its locale, the keyboard layout that usually goes with it. Flatpak apps
+# download translations for these languages only (/usr/share/fedora-images/flatpak-languages).
+LANGUAGES = [("en_US", "English (United States)", "us"), ("en_GB", "English (United Kingdom)", "gb"),
+             ("es_MX", "Español (México)", "latam"), ("es_ES", "Español (España)", "es"),
+             ("pt_BR", "Português (Brasil)", "br"), ("pt_PT", "Português (Portugal)", "pt"),
+             ("fr_FR", "Français", "fr"), ("de_DE", "Deutsch", "de"), ("it_IT", "Italiano", "it")]
 NM_TYPES = {"ethernet": "Ethernet (cable)", "wifi": "Wi-Fi", "tun": "VPN", "wireguard": "VPN",
             "bridge": "Bridge", "bond": "Bond", "vlan": "VLAN", "gsm": "Mobile", "bt": "Bluetooth"}
 
 CSS = b"""
 window, dialog, messagedialog, .bg { background: #14110a; color: #f2eee3; }
 dialog box, messagedialog box, .dialog-action-box { background: #14110a; }
+textview.log, textview.log text { background: #0b0905; color: #e8e2d0; font-family: monospace; font-size: 12px; }
 label { color: #f2eee3; }
 .title { font-size: 22px; font-weight: 800; color: #eab308; }
 .big { font-size: 30px; font-weight: 800; }
@@ -228,8 +236,42 @@ def audio_devices(kind):
                 pass
             break
         devs.append((d.get("name", ""), d.get("description") or d.get("name", ""), vol))
+    if kind == "sink":
+        devs += hidden_outputs()
     ok, default = run("pactl", "get-default-" + kind, timeout=5)
     return devs, (default.strip() if ok else "")
+
+
+def hidden_outputs():
+    """Outputs a sound card has but doesn't offer right now: a card shows the outputs of one profile at a
+    time, so while it is on "Analog Stereo" its HDMI (the TV) is no speaker at all. Each other output
+    becomes a choice with id "profile:CARD:PROFILE"; picking it switches the card. A profile that keeps
+    the card's current microphone is preferred, so the microphone doesn't disappear with the switch."""
+    ok, out = run("pactl", "-f", "json", "list", "cards", timeout=10)
+    try:
+        cards = json.loads(out) if ok else []
+    except ValueError:
+        return []
+    found = []
+    for card in cards:
+        active = card.get("active_profile") or ""
+        act_out = next((x for x in active.split("+") if x.startswith("output:")), "")
+        act_in = next((x for x in active.split("+") if x.startswith("input:")), "")
+        cdesc = (card.get("properties") or {}).get("device.description") or card.get("name", "")
+        best = {}
+        for prof, info in (card.get("profiles") or {}).items():
+            if not info.get("sinks") or info.get("available") in (False, "no"):
+                continue
+            out_part = next((x for x in prof.split("+") if x.startswith("output:")), "")
+            if not out_part or out_part == act_out:
+                continue
+            score = (act_in in prof.split("+") if act_in else True, info.get("priority", 0))
+            if out_part not in best or score > best[out_part][0]:
+                desc = (info.get("description") or out_part).split(" + ")[0]
+                best[out_part] = (score, prof, desc)
+        for _score, prof, desc in best.values():
+            found.append((f"profile:{card.get('name', '')}:{prof}", f"{desc} · {cdesc}", 0))
+    return found
 
 
 class SoundControls(Gtk.Grid):
@@ -256,8 +298,23 @@ class SoundControls(Gtk.Grid):
 
     def pick(self, kind, name):
         if name:
+            in_background(lambda: self.switch(kind, name), lambda _res: self.refresh())
+
+    @staticmethod
+    def switch(kind, name):
+        if name.startswith("profile:"):  # an output the card isn't showing: switch the card to it first
+            _p, card, prof = name.split(":", 2)
+            run("pactl", "set-card-profile", card, prof, timeout=5)
+            want = next((x for x in prof.split("+") if x.startswith("output:")), "")[len("output:"):]
+            name = ""
+            for _ in range(10):
+                time.sleep(0.3)
+                ok, out = run("pactl", "list", "short", "sinks", timeout=5)
+                name = next((ln.split()[1] for ln in out.splitlines() if ok and want and want in ln), "")
+                if name:
+                    break
+        if name:
             run("pactl", f"set-default-{kind}", name, timeout=5)  # calls and sounds now go there
-            self.refresh()
 
     def refresh(self):
         def done(res):
@@ -503,9 +560,10 @@ class Menu(Gtk.ApplicationWindow):
         for name, title, build in (
             ("about", "About this device", self.page_about), ("network", "Network", self.page_network),
             ("time", "Date and time", self.page_time), ("sound", "Sound and camera", self.page_sound),
-            ("display", "Display", self.page_display), ("keyboard", "Keyboard", self.page_keyboard),
+            ("display", "Display", self.page_display), ("language", "Language", self.page_language),
+            ("keyboard", "Keyboard", self.page_keyboard),
             ("licence", "Licence and support", self.page_licence),
-            ("updates", "Updates", self.page_updates),
+            ("updates", "Updates", self.page_updates), ("logs", "Logs", self.page_logs),
         ):
             sc = Gtk.ScrolledWindow()
             sc.add(build())
@@ -786,6 +844,53 @@ class Menu(Gtk.ApplicationWindow):
                 cmd += ["--output", o, "--auto", "--same-as", outs[0]]
             spawn(*cmd)
 
+    # Language: the system locale (/etc/locale.conf). The kiosk session reads it when it starts, so the
+    # apps switch at the next log out.
+    def page_language(self):
+        p = Page("Language", "The language of the apps and the browser, and how dates and numbers are written.")
+        self.lang_status = p.add(label("…"))
+        self.lang = Gtk.ComboBoxText()
+        for code, name, _kb in LANGUAGES:
+            self.lang.append(code, name)
+        p.add(row(self.lang, button("Use this language", self.set_language)))
+        self.lang_kb = p.add(Gtk.CheckButton(label="Also use its keyboard layout", active=True))
+        p.add(label("The apps change after you log out. This menu stays in English for now.", "hint"))
+        self.lang_other = Gtk.Entry(placeholder_text="locale, like ja_JP or nl_NL")
+        p.add_adv(row(label("Other language"), self.lang_other,
+                      button("Use", lambda: self.set_language(self.lang_other.get_text().strip()))))
+        self.refreshers["language"] = self.refresh_language
+        return p
+
+    def refresh_language(self):
+        cur = kv("/etc/locale.conf").get("LANG", "") or os.environ.get("LANG", "")
+        code = cur.split(".")[0]
+        names = {c: n for c, n, _kb in LANGUAGES}
+        self.lang_status.set_text(f"Now: {names.get(code, code or 'not set')}")
+        if code in names:
+            self.lang.set_active_id(code)
+
+    def set_language(self, code=None):
+        code = (code or self.lang.get_active_id() or "").removesuffix(".UTF-8").removesuffix(".utf8")
+        ok, out = run("locale", "-a", timeout=10)
+        if not code or f"{code}.utf8" not in out.split():
+            self.message(f"There is no language called \"{code}\" on this device.", error=True)
+            return
+        name = {c: n for c, n, _kb in LANGUAGES}.get(code, code)
+        kb = {c: k for c, _n, k in LANGUAGES}.get(code)
+
+        def done(res):
+            ok, out = res
+            if not ok:
+                self.message(out or "It didn't work.", error=True)
+                return
+            if kb and self.lang_kb.get_active():
+                spawn("setxkbmap", kb)
+                spawn("localectl", "set-x11-keymap", kb)
+            self.refresh_language()
+            self.confirm(f"Language: {name}. The apps change when you log out. Log out",
+                         ["loginctl", "terminate-session", os.environ.get("XDG_SESSION_ID", "self")])
+        in_background(lambda: run("localectl", "set-locale", f"LANG={code}.UTF-8", timeout=30), done)
+
     # Keyboard
     def page_keyboard(self):
         p = Page("Keyboard", "The layout of the keyboard plugged into this device.")
@@ -1040,6 +1145,51 @@ class Menu(Gtk.ApplicationWindow):
         self.update_status.set_text("Checking… this can take several minutes.")
         in_background(lambda: run("carino-update", "now", root=True, timeout=3600),
                       lambda r: self.update_status.set_text(r[1]))
+
+    # Logs: the system log through `sudo -n carino-support logs` (read only). Problems first; the other
+    # views (one part of the system, everything, the previous start) behind the advanced switch.
+    def page_logs(self):
+        p = Page("Logs", "What this device wrote down since it started. Useful when something doesn't work, "
+                         "or when Carino support asks for it.")
+        self.log_what = Gtk.ComboBoxText()
+        for what, text in (("problems", "Problems since it started"), ("updates", "Updates"),
+                           ("network", "Network"), ("support", "Licence and remote support"),
+                           ("apps", "Apps and screen"), ("all", "Everything since it started"),
+                           ("previous", "Problems before the last restart")):
+            self.log_what.append(what, text)
+        self.log_what.set_active_id("problems")
+        self.log_what.connect("changed", lambda *_: self.refresh_logs())
+        self.log_lines = Gtk.SpinButton.new_with_range(50, 5000, 50)
+        self.log_lines.set_value(300)
+        p.add(row(button("Refresh", self.refresh_logs)))
+        self.log_view = Gtk.TextView(editable=False, cursor_visible=False, monospace=True,
+                                     wrap_mode=Gtk.WrapMode.WORD_CHAR, left_margin=10, right_margin=10,
+                                     top_margin=8, bottom_margin=8)
+        self.log_view.get_style_context().add_class("log")
+        sc = Gtk.ScrolledWindow()
+        sc.set_size_request(-1, 420)
+        sc.add(self.log_view)
+        self.log_scroll = sc
+        p.add(sc)
+        p.add_adv(row(label("Show"), self.log_what, label("Lines"), self.log_lines,
+                      button("Show", self.refresh_logs)))
+        self.refreshers["logs"] = self.refresh_logs
+        return p
+
+    def refresh_logs(self):
+        what = self.log_what.get_active_id() or "problems"
+        self.log_view.get_buffer().set_text("Reading the log…")
+
+        def done(res):
+            ok, out = res
+            text = out.strip()
+            if not text or text == "-- No entries --":
+                text = "Nothing to show here." if ok else "The log couldn't be read."
+            self.log_view.get_buffer().set_text(text)
+            adj = self.log_scroll.get_vadjustment()  # newest last: show the end
+            GLib.idle_add(lambda: adj.set_value(adj.get_upper()) and False)
+        in_background(lambda: run("carino-support", "logs", what, str(int(self.log_lines.get_value())),
+                                  root=True, timeout=60), done)
 
 
 # ------------------------------------------------------------------ one menu per session
