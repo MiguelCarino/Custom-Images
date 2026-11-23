@@ -39,6 +39,8 @@ LOGO = "/usr/share/plymouth/themes/carino/watermark.png"
 SUPPORT_CONF = "/usr/share/carino-support/support.conf"
 STATE = "/var/lib/carino-support"
 BROWSER = "org.gnome.Epiphany"
+WALLPAPERS = "/usr/share/backgrounds/carino/landscape"
+WALLPAPER_SET = "/usr/libexec/carino-wallpaper"
 RUSTDESK = "com.rustdesk.RustDesk"
 KEYMAPS = [("us", "English (US)"), ("latam", "Spanish (Latin America)"), ("es", "Spanish (Spain)"),
            ("gb", "English (UK)"), ("br", "Portuguese (Brazil)"), ("fr", "French"), ("de", "German"),
@@ -77,6 +79,10 @@ label { color: #f2eee3; }
 .netstatus.down image, .netstatus.down label { color: #f59e0b; }
 .section { font-size: 15px; font-weight: 800; color: #eab308; margin-top: 10px; }
 .key { color: #b9b19c; }
+.wall { padding: 4px; border-radius: 10px; border: 2px solid transparent; background: #241f14; }
+.wall:hover { border-color: #5a4d2e; }
+.wall.chosen { border-color: #eab308; }
+.wall label { font-size: 12px; color: #b9b19c; }
 button { background: #241f14; background-image: none; color: #f2eee3; border: 1px solid #eab308;
          border-radius: 8px; box-shadow: none; text-shadow: none; padding: 8px 14px; }
 button label { color: #f2eee3; }
@@ -114,6 +120,15 @@ def kv(path):
     except OSError:
         pass
     return out
+
+
+def kv_line(path):
+    """The first line of a small file, or ""."""
+    try:
+        with open(path) as f:
+            return f.readline().strip()
+    except OSError:
+        return ""
 
 
 def run(*cmd, root=False, timeout=120):
@@ -1050,9 +1065,64 @@ class Menu(Gtk.ApplicationWindow):
         p = Page("Display", "For TVs and projectors.")
         p.add(row(button("Automatic", lambda: spawn("xrandr", "--auto")),
                   button("Same picture on every screen", self.mirror)))
+        if os.path.isdir(WALLPAPERS) and os.access(WALLPAPER_SET, os.X_OK):
+            p.add(label("Wallpaper", "section"))
+            self.walls = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=4,
+                                     column_spacing=10, row_spacing=10, homogeneous=True)
+            p.add(self.walls)
+            self.wall_buttons = {}
+            names = sorted(f[:-4] for f in os.listdir(WALLPAPERS) if f.endswith(".png"))
+            for name in names + ["none"]:
+                b = Gtk.Button()
+                b.get_style_context().add_class("wall")
+                box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+                thumb = Gtk.Image()
+                thumb.set_size_request(192, 108)
+                box.pack_start(thumb, False, False, 0)
+                title = "Plain" if name == "none" else name.split("-", 2)[-1].replace("-", " ").capitalize()
+                box.pack_start(Gtk.Label(label=title), False, False, 0)
+                b.add(box)
+                b.connect("clicked", lambda _b, n=name: self.set_wallpaper(n))
+                self.walls.add(b)
+                self.wall_buttons[name] = (b, thumb)
+            self.wall_thumbs_loaded = False
+            self.refreshers["display"] = self.refresh_wallpapers
         if shutil.which("arandr"):
             p.add_adv(button("Arrange screens, resolution and position…", lambda: self.launch("arandr")))
         return p
+
+    def refresh_wallpapers(self):
+        chosen = kv_line(os.path.join(GLib.get_user_config_dir(), "carino-kiosk", "wallpaper")) or "carino-01-sharp-gold"
+        for name, (b, _t) in self.wall_buttons.items():
+            ctx = b.get_style_context()
+            (ctx.add_class if name == chosen else ctx.remove_class)("chosen")
+        if self.wall_thumbs_loaded:
+            return
+        self.wall_thumbs_loaded = True
+
+        def work():  # 4K PNGs: scaled off the UI thread
+            out = {}
+            for name in self.wall_buttons:
+                if name == "none":
+                    continue
+                try:
+                    out[name] = GdkPixbuf.Pixbuf.new_from_file_at_scale(
+                        os.path.join(WALLPAPERS, name + ".png"), 192, 108, True)
+                except GLib.Error:
+                    pass
+            return out
+
+        def done(pixbufs):
+            for name, pb in pixbufs.items():
+                self.wall_buttons[name][1].set_from_pixbuf(pb)
+            plain = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 192, 108)
+            plain.fill(0x14110aff)
+            self.wall_buttons["none"][1].set_from_pixbuf(plain)
+        in_background(work, done)
+
+    def set_wallpaper(self, name):
+        spawn(WALLPAPER_SET, name)
+        GLib.timeout_add(300, lambda: self.refresh_wallpapers() and False)
 
     def mirror(self):
         ok, out = run("xrandr", "--query", timeout=10)

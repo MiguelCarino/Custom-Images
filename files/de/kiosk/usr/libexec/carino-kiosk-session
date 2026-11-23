@@ -45,6 +45,8 @@ fi
 # A kiosk screen must not blank or power down by itself.
 xset s off -dpms s noblank 2>/dev/null
 xsetroot -solid '#14110a' 2>/dev/null
+/usr/libexec/carino-wallpaper 2>/dev/null
+screen_size="$(xrandr --current 2>/dev/null | head -1)"
 
 wm_pid=""
 notice_pid=""
@@ -54,6 +56,13 @@ while :; do
     openbox --config-file "$RC" &
     wm_pid=$!
     sleep 1 # let it take over the screen before anything opens a window
+  fi
+
+  # A screen plugged in, turned or resized: draw the wallpaper again for its shape.
+  size="$(xrandr --current 2>/dev/null | head -1)"
+  if [[ "$size" != "$screen_size" ]]; then
+    screen_size="$size"
+    /usr/libexec/carino-wallpaper 2>/dev/null
   fi
 
   # Window classes only (column 3 of `wmctrl -lx`), lower-cased, so a window

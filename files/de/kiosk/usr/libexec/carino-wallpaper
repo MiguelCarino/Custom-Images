@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# carino-wallpaper — the kiosk's background (carino-menu › Settings › Display › Wallpaper).
+#
+#   carino-wallpaper           show the chosen wallpaper (or the default) in this screen's shape
+#   carino-wallpaper NAME      choose NAME and show it; "none" is the plain dark colour
+#   carino-wallpaper --list    the names
+#
+# The images are Carino's set from the Branding repo (desktop-common layer,
+# /usr/share/backgrounds/carino): landscape/ at 3840x2160, portrait/ at 1080x1920. A screen taller
+# than wide gets the portrait one. The choice is kept per account in ~/.config/carino-kiosk/wallpaper.
+set -u
+
+DIR=/usr/share/backgrounds/carino
+SAVED="${XDG_CONFIG_HOME:-$HOME/.config}/carino-kiosk/wallpaper"
+DEFAULT=carino-01-sharp-gold
+PLAIN='#14110a'
+
+case ${1:-} in
+  --list)
+    for f in "$DIR"/landscape/*.png; do
+      [[ -e $f ]] || continue
+      n=${f##*/}
+      echo "${n%.png}"
+    done
+    exit 0
+    ;;
+  "")
+    name=$(cat "$SAVED" 2>/dev/null || true)
+    ;;
+  *)
+    name=$1
+    if [[ $name != none ]] && ! [[ $name =~ ^[a-z0-9-]+$ && -e $DIR/landscape/$name.png ]]; then
+      echo "carino-wallpaper: no wallpaper called $name (see carino-wallpaper --list)" >&2
+      exit 1
+    fi
+    mkdir -p "${SAVED%/*}"
+    printf '%s\n' "$name" > "$SAVED"
+    ;;
+esac
+
+if [[ ${name:-} == none ]]; then
+  exec xsetroot -solid "$PLAIN"
+fi
+[[ -n ${name:-} && -e $DIR/landscape/$name.png ]] || name=$DEFAULT
+
+w=0 h=0
+read -r w h < <(xrandr --current 2>/dev/null | sed -n 's/.* current \([0-9]*\) x \([0-9]*\),.*/\1 \2/p')
+shape=landscape
+(( ${h:-0} > ${w:-0} )) && shape=portrait
+if [[ -e $DIR/$shape/$name.png ]] && command -v feh >/dev/null; then
+  exec feh --no-fehbg --bg-fill "$DIR/$shape/$name.png"
+fi
+exec xsetroot -solid "$PLAIN"

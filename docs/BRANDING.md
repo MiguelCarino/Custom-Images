@@ -7,6 +7,12 @@
   `plymouth-theme-spinner`, copied in at build time). `carino-boot-splash` makes it the default and
   rebuilds the initramfs; the base layer adds the `rhgb quiet` kernel arguments.
 - **Kiosk menu › Licence:** the notice Fedora asks for (below).
+- **Wallpapers:** the ten designs of Branding's `wallpapers/` (`make_wallpapers.py`), in every image
+  with a screen (desktop-common, `/usr/share/backgrounds/carino/`): `landscape/` at 3840x2160 and
+  `portrait/` at 1080x1920, about 50 MB. The kiosk shows one behind its apps (`carino-wallpaper`, with
+  `feh`; Sharp gold by default, portrait on a screen taller than wide, redrawn when a screen changes)
+  and Settings › Display picks another or a plain background. To refresh them, re-render in Branding
+  and copy `out/3840x2160/` and `out/1080x1920/` over these folders.
 
 The logo PNG is rendered from Branding's `marks/carino.svg` with the Red Hat Display font (the
 brand's display face, OFL). To change it, edit the SVG in this doc's history (commit "Carino boot
