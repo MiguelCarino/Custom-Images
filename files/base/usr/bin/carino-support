@@ -12,9 +12,16 @@
 #   carino-support remote public           no Carino: RustDesk uses its public servers
 #   carino-support remote custom HOST KEY  no Carino: RustDesk uses your own server
 #   carino-support remote none             no remote support at all (RustDesk doesn't run
-#                                          in the kiosk, Carino can't connect)
+#                                          in the kiosk, Carino can't connect). The default.
+#   carino-support monitoring on|off       daily check-in with this machine's details
+#
+# Remote support starts OFF. Every mode but "none" needs a licence first ("carino" an online
+# one), and turning it on asks the person to acknowledge what it allows: add --yes when they
+# already did (the Carino menu asks in its own dialog).
+#   carino-support checkin [--print]       send this machine's host data to Carino now
+#                                          (--print: show it, send nothing)
 #   carino-support join VPNKEY [NAME]      technicians: join the VPN with a raw Headscale key
-#   carino-support off | on                same as "remote none" | "remote carino"
+#   carino-support off | on                same as "remote none" | "remote carino --yes"
 #
 # The image carries only public values (/usr/share/carino-support/support.conf).
 # State: /var/lib/carino-support/{mode,licence} (readable by everyone, written as root).
@@ -27,7 +34,7 @@ ACCOUNT=carino-support
 RUSTDESK_ID=com.rustdesk.RustDesk
 # shellcheck source=/dev/null
 . "$CONF"
-ACTIVATE_URL=${ACTIVATE_URL:-$VPN_URL/activate}
+ACTIVATE_URL=${ACTIVATE_URL:-$LICENCE_URL/api/activate}
 
 need_root() {
   (( EUID == 0 )) || { echo "carino-support $1: run it with sudo" >&2; exit 1; }
@@ -122,17 +129,36 @@ set_mode() {   # set_mode MODE [HOST KEY]
     carino) carino_access on;  rustdesk_set "$RUSTDESK_SERVER" "$RUSTDESK_KEY" ;;
     public) carino_access off; rustdesk_set "" "" ;;
     custom) carino_access off; rustdesk_set "$2" "$3" ;;
-    none)   carino_access off; pkill -f "$RUSTDESK_ID" 2>/dev/null || true ;;
+    none)   carino_access off; rustdesk_set "" "" ;;
   esac
+  local monitoring
+  monitoring=$(get mode monitoring)
   {
     echo "mode=$1"
     [[ $1 == custom ]] && printf 'rustdesk_host=%s\nrustdesk_key=%s\n' "$2" "$3"
+    [[ -n $monitoring ]] && echo "monitoring=$monitoring"
   } > "$STATE/mode.new"
   chmod 644 "$STATE/mode.new"; mv "$STATE/mode.new" "$STATE/mode"
 }
 
+set_monitoring() {   # set_monitoring on|off: kept in the mode file, read by carino-checkin
+  install -d -m 755 "$STATE"
+  { grep -v '^monitoring=' "$STATE/mode" 2>/dev/null || true; echo "monitoring=$1"; } > "$STATE/mode.new"
+  chmod 644 "$STATE/mode.new"; mv "$STATE/mode.new" "$STATE/mode"
+}
+
+acknowledge() {   # acknowledge TEXT: the person agrees (--yes, or y at a terminal)
+  (( YES )) && return 0
+  if [[ -t 0 ]]; then
+    printf '%s\n' "$1"
+    read -r -p "Agree? [y/N] " answer
+    [[ ${answer,,} == y || ${answer,,} == yes ]] && return 0
+  fi
+  die "not changed: it needs your agreement (or add --yes)"
+}
+
 describe_mode() {
-  case ${1:-carino} in
+  case ${1:-none} in
     carino) echo "Carino support (RustDesk via $RUSTDESK_SERVER, Carino can connect)" ;;
     public) echo "No Carino: RustDesk public servers" ;;
     custom) echo "No Carino: own RustDesk server $(get mode rustdesk_host)" ;;
@@ -148,6 +174,13 @@ vpn_join() {   # vpn_join HEADSCALE_KEY NAME
 }
 
 # ---------------------------------------------------------------- commands
+YES=0
+args=()
+for a in "$@"; do
+  if [[ $a == --yes ]]; then YES=1; else args+=("$a"); fi
+done
+set -- "${args[@]}"
+
 case "${1:-status}" in
   status)
     lic=$(get licence key)
@@ -156,9 +189,16 @@ case "${1:-status}" in
     elif [[ $(get licence type) == isolated ]]; then
       echo "Licence:          $lic, Isolated Supported Organization"
     else
-      echo "Licence:          $lic, $(get licence org) ($(get licence status))"
+      echo "Licence:          $lic, $(get licence org), $(get licence site)"
+      echo "                  $(get licence message)"
+    fi
+    if [[ $(get licence state) == expired || $(get licence state) == revoked ]]; then
+      echo "                  Renew or ask: $LINK_CONTACT · $LINK_LICENCE · $LINK_SHOP"
     fi
     echo "Remote support:   $(describe_mode "$(get mode mode)")"
+    if [[ -n $(get licence key) && $(get licence type) == online ]]; then
+      echo "Monitoring:       $([[ $(get mode monitoring) == off ]] && echo "off" || echo "on (daily check-in)")"
+    fi
     if systemctl is-active --quiet tailscaled.service && ip=$(tailscale ip -4 2>/dev/null | head -1) && [[ -n $ip ]]; then
       echo "Support VPN:      connected as $ip"
     else
@@ -173,33 +213,69 @@ case "${1:-status}" in
     pk=$(pretty_key "$k")
     install -d -m 755 "$STATE"
     if [[ $k == CISO* ]]; then
-      printf 'key=%s\ntype=isolated\nstatus=offline licence\nactivated=%s\n' "$pk" "$(date +%F)" > "$STATE/licence"
+      printf 'key=%s\ntype=isolated\nstate=active\nmessage=Isolated Supported Organization\nactivated=%s\n' "$pk" "$(date +%F)" > "$STATE/licence"
       chmod 644 "$STATE/licence"
       echo "Licence $pk saved: Isolated Supported Organization. Nothing connects anywhere."
       exit 0
     fi
     name=${3:-$(hostname -s)}
-    resp=$(curl -fsS -m 30 -H 'Content-Type: application/json' \
-      --data "$(jq -cn --arg key "$pk" --arg host "$name" '{key: $key, host: $host}')" \
-      "$ACTIVATE_URL" 2>&1) || {
-        printf 'key=%s\ntype=online\nstatus=not activated yet\n' "$pk" > "$STATE/licence"; chmod 644 "$STATE/licence"
-        die "couldn't reach Carino to activate ($ACTIVATE_URL). The key is saved; try again when the internet works."; }
-    org=$(jq -r '.org // empty' <<<"$resp"); authkey=$(jq -r '.authkey // empty' <<<"$resp")
-    [[ -n $authkey ]] || die "Carino refused the key: $(jq -r '.error // "unknown reason"' <<<"$resp" 2>/dev/null || echo "$resp")"
-    org=${org//[$'\n=']/ }
-    printf 'key=%s\ntype=online\norg=%s\nstatus=activated, VPN not joined yet\n' "$pk" "$org" > "$STATE/licence"
-    chmod 644 "$STATE/licence"
-    # A failed join can be retried with the same key: Carino counts one seat per machine name.
+    acknowledge "Activating gives this device Carino support and monitoring:
+ - Carino Systems will be able to connect to help (RustDesk asks the person at the screen to accept; SSH over Carino's private support network);
+ - once a day it sends Carino its details: name, make, model, serial number, system version, network addresses and RustDesk ID. Never passwords, files or anything typed.
+Both can be turned off at any time in Settings › Remote support."
+    out=$(mktemp)
+    code=$(curl -sS -m 30 -o "$out" -w '%{http_code}' -H 'Content-Type: application/json' \
+      --data "$(jq -cn --arg key "$pk" --arg host "$name" '{key: $key, host: $host}')" "$ACTIVATE_URL" 2>/dev/null) || code=000
+    resp=$(cat "$out"); rm -f "$out"
+    if [[ $code == 000 ]]; then
+      printf 'key=%s\ntype=online\nstate=pending\nmessage=Not activated yet: no connection to Carino\n' "$pk" > "$STATE/licence"
+      chmod 644 "$STATE/licence"
+      die "couldn't reach Carino ($ACTIVATE_URL). The key is saved; try again when the internet works."
+    fi
+    [[ $code == 200 ]] || die "Carino refused the key: $(jq -r '.error // "unknown reason"' <<<"$resp" 2>/dev/null || echo "error $code")"
+    clean() { jq -r "$1 // empty" <<<"$resp" | tr -d '\n=' | head -c 200; }
+    org=$(clean .org) site=$(clean .site) expires=$(clean .expires) state=$(clean .state) message=$(clean .message)
+    authkey=$(jq -r '.authkey // empty' <<<"$resp") token=$(jq -r '.token // empty' <<<"$resp")
+    [[ -n $authkey && -n $token ]] || die "Carino's answer was incomplete; try again."
+    # The machine's own token for its daily check-in; root only.
+    (umask 077; printf '%s\n' "$token" > "$STATE/device-token")
+    write_lic() {
+      printf 'key=%s\ntype=online\norg=%s\nsite=%s\nexpires=%s\nstate=%s\nmessage=%s\nactivated=%s\n' \
+        "$pk" "$org" "$site" "$expires" "$state" "$1" "$(date +%F)" > "$STATE/licence"
+      chmod 644 "$STATE/licence"
+    }
+    write_lic "Activated; joining Carino's support VPN"
+    # Everything the licence sets up, in order: the support VPN (a failed join can be retried with
+    # the same key: Carino counts one seat per machine name), Carino support mode (RustDesk via
+    # rus.carino.systems, the SSH support account), then the first check-in (host data for monitoring).
     vpn_join "$authkey" "$name" || die "activated, but joining Carino's VPN failed. Try again; it won't use another seat."
-    printf 'key=%s\ntype=online\norg=%s\nstatus=active\nactivated=%s\n' "$pk" "$org" "$(date +%F)" > "$STATE/licence"
+    write_lic "$message"
     set_mode carino
-    echo "Activated for $org. Carino support is on."
+    set_monitoring on
+    systemctl enable --now carino-checkin.timer >/dev/null 2>&1 || true
+    /usr/libexec/carino-checkin >/dev/null 2>&1 || echo "First check-in didn't go through; it retries daily."
+    echo "Activated for $org ($site). Carino support and monitoring are on. $message"
     ;;
   licence|license)
     "$0" status | head -1
     ;;
+  checkin)
+    need_root checkin
+    if [[ ${2:-} == --print ]]; then exec /usr/libexec/carino-checkin --print; fi
+    exec /usr/libexec/carino-checkin
+    ;;
   remote)
     need_root remote
+    if [[ ${2:-} != none ]]; then
+      [[ -n $(get licence key) ]] || die "remote support needs a licence first (carino-support activate KEY)"
+      if [[ ${2:-} == carino && $(get licence type) != online ]]; then
+        die "Carino support needs an online licence (CARI-…); this one is for an isolated organization"
+      fi
+      case ${2:-} in
+        carino) acknowledge "Carino Systems will be able to connect to this device to help: through RustDesk, which asks the person at the screen to accept, and over SSH on Carino's private support network." ;;
+        public|custom) acknowledge "Anyone you give this device's RustDesk ID and password to will be able to see and control its screen." ;;
+      esac
+    fi
     case ${2:-} in
       carino|public|none) set_mode "$2" ;;
       custom)
@@ -219,7 +295,18 @@ case "${1:-status}" in
     echo "Joined $VPN_URL as $name ($(tailscale ip -4 | head -1))"
     ;;
   off) "$0" remote none ;;
-  on)  "$0" remote carino ;;
+  on)  if (( YES )); then "$0" remote carino --yes; else "$0" remote carino; fi ;;
+  monitoring)
+    need_root monitoring
+    case ${2:-} in
+      on)
+        [[ $(get licence type) == online ]] || die "monitoring needs an online licence (CARI-…)"
+        acknowledge "Once a day this device will send Carino its details: name, make, model, serial number, system version, network addresses and RustDesk ID. Never passwords, files or anything typed."
+        set_monitoring on; echo "Monitoring is on." ;;
+      off) set_monitoring off; echo "Monitoring is off: this device sends nothing to Carino." ;;
+      *) die "usage: carino-support monitoring on|off" ;;
+    esac
+    ;;
   -h|--help|help)
     sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'
     ;;

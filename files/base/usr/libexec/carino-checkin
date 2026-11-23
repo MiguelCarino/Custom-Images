@@ -1,0 +1,169 @@
+#!/usr/bin/python3 -I
+"""carino-checkin: send this machine's host data to Carino licensing (docs/REMOTE-SUPPORT.md).
+
+Run as root by carino-checkin.timer (daily) and right after `carino-support activate`. Only a
+machine with an online licence has a token (/var/lib/carino-support/device-token); without
+one it does nothing. What it sends is what a Topo device record holds: name, make, model,
+serial, OS and image, interfaces with addresses and MACs, gateway, DNS, the support-VPN
+address and the RustDesk ID. Never a password, a key, a file or anything a user typed.
+
+The answer is the licence's state, kept in /var/lib/carino-support/licence for the menu and
+`carino-support status`. An expired licence only means a warning: nothing is turned off.
+
+    carino-checkin           send, and save the answer
+    carino-checkin --print   show what would be sent, send nothing
+"""
+import glob
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+STATE = "/var/lib/carino-support"
+CONF = "/usr/share/carino-support/support.conf"
+
+
+def conf():
+    c = {}
+    for line in open(CONF):
+        if "=" in line and not line.lstrip().startswith("#"):
+            k, v = line.strip().split("=", 1)
+            c[k] = v.strip('"')
+    return c
+
+
+def read(path, default=""):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return default
+
+
+def kv(path):
+    out = {}
+    for line in read(path).splitlines():
+        if "=" in line:
+            k, v = line.split("=", 1)
+            out[k] = v.strip().strip('"')
+    return out
+
+
+def run_json(*cmd):
+    try:
+        return json.loads(subprocess.run(cmd, capture_output=True, text=True, timeout=30).stdout or "null")
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+
+
+def host_data():
+    osr = kv("/usr/lib/os-release")
+    data = {"v": 1, "host": socket.gethostname().split(".")[0], "os": osr.get("PRETTY_NAME", ""),
+            "kernel": os.uname().release, "sent": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
+    dmi = "/sys/class/dmi/id/"
+    vendor, model = read(dmi + "sys_vendor"), read(dmi + "product_name")
+    serial = read(dmi + "product_serial")
+    junk = {"", "to be filled by o.e.m.", "default string", "system product name", "not specified", "none", "0"}
+    if vendor.lower() not in junk:
+        data["vendor"] = vendor
+    if model.lower() not in junk:
+        data["model"] = model
+    if serial.lower() not in junk:
+        data["serial"] = serial
+    st = run_json("bootc", "status", "--json") or {}
+    booted = ((st.get("status") or {}).get("booted") or {}).get("image") or {}
+    if booted:
+        img = (booted.get("image") or {}).get("image", "")
+        ver = booted.get("version") or ""
+        data["image"] = " ".join(x for x in (img, ver, (booted.get("imageDigest") or "")[:19]) if x)
+    ifaces = []
+    for nic in run_json("ip", "-j", "addr") or []:
+        name = nic.get("ifname", "")
+        if name == "lo" or nic.get("link_type") == "loopback":
+            continue
+        addrs = [f"{a['local']}/{a['prefixlen']}" for a in nic.get("addr_info", [])
+                 if a.get("scope") == "global" and a.get("local")]
+        if name == "tailscale0":
+            v4 = [a.split("/")[0] for a in addrs if ":" not in a]
+            if v4:
+                data["vpn_ip"] = v4[0]
+            continue
+        if name.startswith(("veth", "podman", "docker", "virbr", "br-", "cni")):
+            continue
+        entry = {"name": name, "addrs": addrs, "wireless": os.path.isdir(f"/sys/class/net/{name}/wireless")}
+        mac = nic.get("address")
+        if mac and mac != "00:00:00:00:00:00":
+            entry["mac"] = mac
+        entry["up"] = "UP" in (nic.get("flags") or [])
+        ifaces.append(entry)
+    data["interfaces"] = ifaces
+    for r in run_json("ip", "-j", "route", "show", "default") or []:
+        if r.get("gateway"):
+            data["gateway"] = r["gateway"]
+            break
+    resolv = read("/run/systemd/resolve/resolv.conf") or read("/etc/resolv.conf")
+    data["dns"] = [m for m in re.findall(r"^nameserver\s+(\S+)", resolv, re.M) if not m.startswith("127.")]
+    for f in glob.glob("/var/home/*/.var/app/com.rustdesk.RustDesk/config/rustdesk/RustDesk.toml"):
+        m = re.search(r"^id\s*=\s*'(\d+)'", read(f), re.M)
+        if m:
+            data["rustdesk_id"] = m.group(1)
+            break
+    data["remote_mode"] = kv(f"{STATE}/mode").get("mode", "none")
+    data["screen"] = os.path.isdir("/usr/share/fedora-images/flatpaks.d")
+    up = read("/proc/uptime").split()
+    if up:
+        data["uptime_s"] = int(float(up[0]))
+    return data
+
+
+def save_licence(answer):
+    lic = kv(f"{STATE}/licence")
+    for k in ("org", "site", "expires", "state", "message"):
+        if answer.get(k) is not None:
+            lic[k] = str(answer[k]).replace("\n", " ")
+    lic["checked"] = time.strftime("%Y-%m-%d %H:%M")
+    tmp = f"{STATE}/licence.new"
+    with open(tmp, "w") as f:
+        f.writelines(f"{k}={v}\n" for k, v in lic.items())
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, f"{STATE}/licence")
+
+
+def main():
+    data = host_data()
+    if "--print" in sys.argv:
+        print(json.dumps(data, indent=2))
+        return 0
+    if kv(f"{STATE}/mode").get("monitoring") == "off":
+        print("carino-checkin: monitoring is off on this machine, nothing sent")
+        return 0
+    token = read(f"{STATE}/device-token")
+    if not token:
+        print("carino-checkin: no online licence on this machine, nothing to send")
+        return 0
+    url = conf().get("LICENCE_URL", "https://licence.carino.systems").rstrip("/") + "/api/checkin"
+    req = urllib.request.Request(url, data=json.dumps(data).encode(), method="POST",
+                                 headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            answer = json.load(r)
+    except urllib.error.HTTPError as e:
+        print(f"carino-checkin: Carino answered {e.code}", file=sys.stderr)
+        if e.code == 401:
+            save_licence({"state": "unknown", "message": "Carino doesn't know this machine any more. Enter the licence again."})
+        return 1
+    except (OSError, ValueError) as e:
+        print(f"carino-checkin: couldn't reach Carino ({e}); trying again later", file=sys.stderr)
+        return 1
+    save_licence(answer)
+    print(f"carino-checkin: {answer.get('message', 'sent')}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

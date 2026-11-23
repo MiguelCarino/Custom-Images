@@ -27,39 +27,61 @@ so one machine (or one leaked file) never opens the others.
 
 ## Licence keys
 
-A customer turns Carino support on by typing a licence key, like a Red Hat activation key. No
-technical knowledge needed: on a kiosk, **Windows key › Licence › Activate**; anywhere,
-`sudo carino-support activate KEY`.
+A licence gives a device the right to Carino support, which includes monitoring. It never locks a
+device: the appliance and its data are the customer's. When it expires the device shows a warning
+(Start menu and Settings › Licence) with links to contact., licence. and shop.carino.systems, and
+nothing is turned off.
 
-| Key | Made with (on the Beelink) | On the machine |
-|---|---|---|
-| `CARI-XXXX-XXXX-XXXX-XXXX` | `sudo /usr/libexec/beelink/beelink-licence new --org "Acme Clinic" --seats 3` | Activates online at `vpn.carino.systems/activate`: the Beelink checks the key, counts the seat and answers with the organization's name and a 15-minute one-time VPN key for the organization's own Headscale user. The machine joins the VPN and switches to remote mode `carino`. |
-| `CISO-XXXX-XXXX-XXXX-XXXX` | `… new --org "Acme Clinic" --isolated` | For isolated organizations with no connection: checked on the machine only (pattern and check character) and shown as **Isolated Supported Organization**. Nothing connects anywhere. |
+Licences are made in **https://licence.carino.systems/admin** (VPN + Pocket ID passkey; beelink repo,
+"Carino licensing"): tenants, then licences per tenant with a site, a number of machines and an
+expiry date. The internal tenant **Carino Systems** (`carino`) is there from the start.
+
+| Key | On the device (Windows key › Settings › Licence, or `sudo carino-support activate KEY`) |
+|---|---|
+| `CARI-XXXX-XXXX-XXXX-XXXX` | Sets everything up: activates at `licence.carino.systems/api/activate` (tenant, site, expiry, a 15-minute key for the tenant's own Headscale user, a machine token), joins the support VPN, switches to remote mode `carino` (RustDesk via rus.carino.systems, the SSH support account) and sends the first check-in. |
+| `CISO-XXXX-XXXX-XXXX-XXXX` | Isolated organizations: checked on the device only, shown as **Isolated Supported Organization**. Nothing connects anywhere. |
 
 The last character catches typos offline. Four characters inside are a tag made with the Beelink's
-secret (`/etc/beelink/licence-secret`): `beelink-licence verify KEY` tells a key Carino made from a
-made-up one. The machine can't check the tag (it has no secret), so an isolated key is only a label,
-not protection. `beelink-licence list` shows keys and seats used, `revoke KEY` stops new activations.
+secret, so `beelink-licence verify KEY` tells a key Carino made from a made-up one. The device can't
+check the tag, so an isolated key is only a label.
 
-Technicians can still join a machine by hand with a raw Headscale key:
+### Daily check-in (monitoring)
+
+`carino-checkin.timer` sends the device's host data once a day to
+`licence.carino.systems/api/checkin`: name, make, model, serial, OS and image, interfaces with
+addresses and MACs, gateway, DNS, support-VPN address, RustDesk ID. Never a password, a key, a file or
+anything a user typed. `sudo carino-support checkin --print` (or Settings › Licence › advanced › Show
+what is sent) shows exactly that. The admin exports it per site as a Topo file; its devices have
+stable ids (`cl-<tenant>-<machine>`), so importing a newer export into the same Topo network updates
+them, and each carries a ping check on its support-VPN address.
+
+Technicians can still join a device by hand with a raw Headscale key:
 `sudo headscale preauthkeys create -u <user id> -e 1h`, then `sudo carino-support join <key> <name>`.
 
 ## Remote modes (the customer's choice)
 
-| Mode | `sudo carino-support remote …` | Menu (Windows key › Support) |
-|---|---|---|
-| `carino` | Carino supports the machine: RustDesk via `rus.carino.systems`, support account and VPN on | Carino Systems supports this device |
-| `public` | No Carino: RustDesk uses RustDesk's public servers; support account and VPN off | No Carino: public servers |
-| `custom HOST KEY` | No Carino: RustDesk uses the customer's own server | No Carino: our own server |
-| `none` | No remote support: everything off, and the kiosk keeps RustDesk closed | No remote support at all |
+**Remote support starts off.** On a new device `carino-support-init.service` sets mode `none` on
+first boot: the support account is disabled, RustDesk has no server and the kiosk keeps it closed.
+Nothing else is possible until a licence is entered. Turning any mode on asks the person to agree
+first: the menu shows a dialog, the command line asks at the terminal, and `--yes` says they already
+did. Activating an online licence asks once for both support and monitoring, then turns both on.
 
-`carino-support off` / `on` are short for `remote none` / `remote carino`. The mode is rewritten into
-every account's RustDesk settings (only the server lines; the rest is kept) and RustDesk restarts.
+| Mode | `sudo carino-support remote …` | Needs |
+|---|---|---|
+| `none` | Off: nobody can connect (the default) | nothing |
+| `carino` | Carino supports the device: RustDesk via `rus.carino.systems`, the support account and VPN on | an online licence (CARI-) and agreement |
+| `public` | Without Carino: RustDesk with RustDesk's public servers | a licence and agreement |
+| `custom HOST KEY` | Without Carino: RustDesk with the customer's own server | a licence and agreement |
+
+**Monitoring** (the daily check-in) has its own switch: `sudo carino-support monitoring on|off`, or
+Settings › Remote support. On needs an online licence and agreement; off means the device sends
+Carino nothing. `carino-support off` / `on` are short for `remote none` / `remote carino`. The mode is
+rewritten into every account's RustDesk settings (only the server lines) and RustDesk restarts.
 State: `/var/lib/carino-support/mode` and `licence`.
 
 Keep customers apart with a Headscale access policy: each organization has its own Headscale user
-(`org-<name>`), so a policy can let each one reach Carino's support devices only, never another
-organization's machines. **Not set up yet** on the Beelink.
+(`org-<tenant>`), so a policy can let each one reach Carino's support devices only. **Not set up yet**
+on the Beelink.
 
 ## Giving support
 

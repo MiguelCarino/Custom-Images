@@ -1,3 +1,5 @@
 .claude/
 config/iso.toml
 output/
+__pycache__/
+*.pyc

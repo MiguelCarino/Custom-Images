@@ -1,0 +1,13 @@
+[Unit]
+Description=Carino remote support starts off (until a licence is entered and the person agrees)
+Documentation=file:///usr/share/doc/carino/REMOTE-SUPPORT.md
+# Only the very first time: after that, the mode file holds the person's choice.
+ConditionPathExists=!/var/lib/carino-support/mode
+After=systemd-sysusers.service systemd-tmpfiles-setup.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/carino-support remote none
+
+[Install]
+WantedBy=multi-user.target
