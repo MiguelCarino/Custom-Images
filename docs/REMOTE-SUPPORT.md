@@ -25,21 +25,41 @@ so one machine (or one leaked file) never opens the others.
   principals file (`/usr/share/carino-support/principals/`), so the CA can't be used to log in as the
   customer's own accounts.
 
-## At handover
+## Licence keys
 
-1. On the Beelink, make a Headscale user for the customer (once) and a one-time key for this machine:
-   ```bash
-   sudo headscale users create customer-acme
-   sudo headscale preauthkeys create --user customer-acme --expiration 1h
-   ```
-2. On the machine:
-   ```bash
-   sudo carino-support join <key> acme-meeting-room
-   ```
-3. Tell the customer what is on and how to stop it (`sudo carino-support off`). Put it in the contract.
+A customer turns Carino support on by typing a licence key, like a Red Hat activation key. No
+technical knowledge needed: on a kiosk, **Windows key › Licence › Activate**; anywhere,
+`sudo carino-support activate KEY`.
 
-Keep customers apart with a Headscale access policy: each customer's machines reach Carino's support
-devices only, never another customer's machines. **Not set up yet** on the Beelink.
+| Key | Made with (on the Beelink) | On the machine |
+|---|---|---|
+| `CARI-XXXX-XXXX-XXXX-XXXX` | `sudo /usr/libexec/beelink/beelink-licence new --org "Acme Clinic" --seats 3` | Activates online at `vpn.carino.systems/activate`: the Beelink checks the key, counts the seat and answers with the organization's name and a 15-minute one-time VPN key for the organization's own Headscale user. The machine joins the VPN and switches to remote mode `carino`. |
+| `CISO-XXXX-XXXX-XXXX-XXXX` | `… new --org "Acme Clinic" --isolated` | For isolated organizations with no connection: checked on the machine only (pattern and check character) and shown as **Isolated Supported Organization**. Nothing connects anywhere. |
+
+The last character catches typos offline. Four characters inside are a tag made with the Beelink's
+secret (`/etc/beelink/licence-secret`): `beelink-licence verify KEY` tells a key Carino made from a
+made-up one. The machine can't check the tag (it has no secret), so an isolated key is only a label,
+not protection. `beelink-licence list` shows keys and seats used, `revoke KEY` stops new activations.
+
+Technicians can still join a machine by hand with a raw Headscale key:
+`sudo headscale preauthkeys create -u <user id> -e 1h`, then `sudo carino-support join <key> <name>`.
+
+## Remote modes (the customer's choice)
+
+| Mode | `sudo carino-support remote …` | Menu (Windows key › Support) |
+|---|---|---|
+| `carino` | Carino supports the machine: RustDesk via `rus.carino.systems`, support account and VPN on | Carino Systems supports this device |
+| `public` | No Carino: RustDesk uses RustDesk's public servers; support account and VPN off | No Carino: public servers |
+| `custom HOST KEY` | No Carino: RustDesk uses the customer's own server | No Carino: our own server |
+| `none` | No remote support: everything off, and the kiosk keeps RustDesk closed | No remote support at all |
+
+`carino-support off` / `on` are short for `remote none` / `remote carino`. The mode is rewritten into
+every account's RustDesk settings (only the server lines; the rest is kept) and RustDesk restarts.
+State: `/var/lib/carino-support/mode` and `licence`.
+
+Keep customers apart with a Headscale access policy: each organization has its own Headscale user
+(`org-<name>`), so a policy can let each one reach Carino's support devices only, never another
+organization's machines. **Not set up yet** on the Beelink.
 
 ## Giving support
 
@@ -59,8 +79,8 @@ is off as shipped. Turn it on only when the customer agrees, with a different pa
 
 ```bash
 carino-support status
-sudo carino-support off    # leaves the VPN, disables carino-support (its certificates stop working)
-sudo carino-support on     # allows it again; the VPN reconnects if it was joined
+sudo carino-support remote none    # or: off
+sudo carino-support remote carino  # or: on
 ```
 
 ## Where the private keys are
