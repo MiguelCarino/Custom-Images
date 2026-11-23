@@ -1,0 +1,93 @@
+# Remote support
+
+Every image ships the same way in for Carino support, all self-hosted and open source:
+
+| Piece | In which images | What it does |
+|---|---|---|
+| **SSH certificates** | all (base) | The `carino-support` account logs in only with a short-lived certificate signed by Carino's support CA. It has passwordless sudo. |
+| **Support VPN** | all (base) | Fedora's open-source `tailscale` client for Carino's Headscale (`vpn.carino.systems`). Off until it is joined at handover. No logs go to Tailscale's servers. |
+| **RustDesk** | images with a screen (desktop-common) | Flatpak, preset to `rus.carino.systems` and its public key. Someone at the screen accepts each session. |
+
+Topo needs nothing on the machines: its monitor checks that they answer (ping, TCP, HTTP...).
+
+The image holds **public values only** (`/usr/share/carino-support/`): the support CA's public key, the
+VPN address, RustDesk's server and public key. No password or private key is shared between machines,
+so one machine (or one leaked file) never opens the others.
+
+## SSH rules on every image
+
+`/etc/ssh/sshd_config.d/30-carino-support.conf`:
+
+- Root can't log in over SSH.
+- Passwords work **from the local network only** (10/8, 172.16/12, 192.168/16, link-local, ULA). From anywhere
+  else, the support VPN included, it takes a key in `~/.ssh/authorized_keys` or a support certificate.
+- A certificate from the support CA logs in **only as `carino-support`**: only that account has a
+  principals file (`/usr/share/carino-support/principals/`), so the CA can't be used to log in as the
+  customer's own accounts.
+
+## At handover
+
+1. On the Beelink, make a Headscale user for the customer (once) and a one-time key for this machine:
+   ```bash
+   sudo headscale users create customer-acme
+   sudo headscale preauthkeys create --user customer-acme --expiration 1h
+   ```
+2. On the machine:
+   ```bash
+   sudo carino-support join <key> acme-meeting-room
+   ```
+3. Tell the customer what is on and how to stop it (`sudo carino-support off`). Put it in the contract.
+
+Keep customers apart with a Headscale access policy: each customer's machines reach Carino's support
+devices only, never another customer's machines. **Not set up yet** on the Beelink.
+
+## Giving support
+
+Sign a certificate for your own SSH key, valid for a few hours (the CA's private key stays on the
+machine that signs, see below):
+
+```bash
+ssh-keygen -s ~/.config/carino-support/ssh-ca -I "$USER-$(date +%F)" -n carino-support -V +8h ~/.ssh/id_ed25519.pub
+ssh carino-support@acme-meeting-room.mesh.carino.systems
+```
+
+RustDesk: ask the person at the screen for the ID and one-time password RustDesk shows. Unattended access
+is off as shipped. Turn it on only when the customer agrees, with a different password per machine
+(RustDesk › Settings › Security › permanent password).
+
+## The customer's switch
+
+```bash
+carino-support status
+sudo carino-support off    # leaves the VPN, disables carino-support (its certificates stop working)
+sudo carino-support on     # allows it again; the VPN reconnects if it was joined
+```
+
+## Where the private keys are
+
+Made 2026-11-23 on the Beelink, in `~/.config/carino-support/` (emperor, mode 700). Back them up in the
+password manager; they are not in any repo.
+
+| File | What | If it leaks |
+|---|---|---|
+| `ssh-ca` | Support CA private key. Signs support certificates. **No passphrase yet:** add one with `ssh-keygen -p -f ~/.config/carino-support/ssh-ca` | Anyone could log in as `carino-support` on every machine that can be reached. Replace `ssh-ca.pub` in `files/base/usr/share/carino-support/`, rebuild, and update every machine |
+| `rustdesk-server/id_ed25519` (+ `.pub`) | RustDesk server key pair. **Copy both into `/var/srv/rustdesk/` on the Beelink before the RustDesk server first starts** (it makes its own otherwise, and the key baked into the images would not match) | Someone could run a server the clients trust. Make a new pair, update `support.conf`, `RustDesk2.toml`, rebuild |
+
+```bash
+sudo install -d /var/srv/rustdesk
+sudo install -m 600 ~/.config/carino-support/rustdesk-server/id_ed25519 /var/srv/rustdesk/
+sudo install -m 644 ~/.config/carino-support/rustdesk-server/id_ed25519.pub /var/srv/rustdesk/
+```
+
+## Files
+
+| File | Layer |
+|---|---|
+| `files/base/usr/bin/carino-support` | base: the customer's switch and `join` |
+| `files/base/usr/share/carino-support/` | base: CA public key, principals, `support.conf` |
+| `files/base/etc/ssh/sshd_config.d/30-carino-support.conf` | base: SSH rules above |
+| `files/base/etc/sudoers.d/carino-support` | base: passwordless sudo for the support account |
+| `files/base/usr/lib/sysusers.d/carino-support.conf` | base: the account (password locked) |
+| `files/base/usr/lib/systemd/system/tailscaled.service.d/` | base: no log upload |
+| `files/desktop-common/etc/skel/.var/app/com.rustdesk.RustDesk/` | desktop-common: RustDesk preset for new accounts |
+| `files/de/kiosk/usr/lib/tmpfiles.d/carino-kiosk.conf` | kiosk (meeting image): the same preset for the `kiosk` account |

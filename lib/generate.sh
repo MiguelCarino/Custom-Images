@@ -175,6 +175,11 @@ emit_layer_containerfile() {
     if [[ -d "$files_dir" ]]; then
       printf '\n# Static files (context = %s)\n' "${files_dir#"${REPO_ROOT}"/}"
       printf 'COPY ./ /\n'
+      # git keeps only the executable bit, so files arrive 0644. sudo still reads
+      # a 0644 drop-in, but visudo -c reports it as an error; sudoers wants 0440.
+      if [[ -d "${files_dir}/etc/sudoers.d" ]]; then
+        printf 'RUN chmod 0440 /etc/sudoers.d/*\n'
+      fi
     fi
 
     # Services

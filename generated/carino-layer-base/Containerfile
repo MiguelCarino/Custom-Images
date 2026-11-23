@@ -14,6 +14,7 @@ RUN dnf -y install nano vim-enhanced jq zstd unzip gnupg2 smartmontools lsof ope
 
 # Static files (context = files/base)
 COPY ./ /
+RUN chmod 0440 /etc/sudoers.d/*
 
 # Services (enable)
 RUN systemctl enable initial-setup.service
