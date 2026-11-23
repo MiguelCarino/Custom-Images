@@ -451,7 +451,7 @@ class Menu(Gtk.ApplicationWindow):
             lic = licence()
             lines = [f"Model: {' '.join(x for x in (h.get('vendor'), h.get('model')) if x) or 'unknown'}",
                      f"Serial number: {h.get('serial', 'unknown')}",
-                     f"System: {h.get('os', '?')}", f"Image: {h.get('image', '?')}", ""]
+                     f"System: {h.get('os', 'unknown')}", f"Image: {h.get('image', 'unknown')}", ""]
             for nic in h.get("interfaces", []):
                 kind = "Wi-Fi" if nic.get("wireless") else "Ethernet"
                 lines.append(f"{kind} {nic.get('name')}: {', '.join(nic.get('addrs') or []) or 'not connected'}"
@@ -510,6 +510,8 @@ class Menu(Gtk.ApplicationWindow):
                 if len(parts) < 4 or parts[1] in ("loopback", "wifi-p2p"):
                     continue
                 dev, typ, state, conn = (x.replace("\0", ":") for x in parts[:4])
+                if dev.startswith(("podman", "veth", "virbr", "docker", "br-", "cni")):
+                    continue  # container and VM plumbing, not a connection of this device
                 okd, details = run("nmcli", "-t", "-f", "GENERAL.HWADDR,IP4.ADDRESS,IP4.GATEWAY,IP4.DNS,IP6.ADDRESS",
                                    "device", "show", dev, timeout=10)
                 info = {}
@@ -749,6 +751,7 @@ class Menu(Gtk.ApplicationWindow):
         self.support_adv = [p.add_adv(self.mode_buttons["custom"]), p.add_adv(row(label("Server"), self.custom_host)),
                             p.add_adv(row(label("Key"), self.custom_key)),
                             p.add_adv(button("Apply our own server", self.apply_support))]
+        self.support_page = p
         self.refreshers["support"] = self.refresh_support
         return p
 
@@ -759,6 +762,10 @@ class Menu(Gtk.ApplicationWindow):
         self.support_opts.set_visible(has)
         for w in self.support_adv:
             w.set_sensitive(has)
+        adv_row = self.support_page.adv_switch.get_parent()
+        adv_row.set_visible(has)  # nothing advanced to show before there is a licence
+        if not has:
+            self.support_page.adv_switch.set_active(False)
         self.mode_buttons["carino"].set_sensitive(lic.get("type") == "online")
         self.monitoring_row.set_visible(lic.get("type") == "online")
         m = kv(f"{STATE}/mode")
