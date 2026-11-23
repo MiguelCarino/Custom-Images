@@ -725,9 +725,11 @@ class Menu(Gtk.ApplicationWindow):
         p = Page("Remote support")
         self.support_status = p.add(label("…"))
         self.support_nolic = p.add(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8))
-        self.support_nolic.pack_start(label("Remote support is off. It becomes available once a licence is entered.",
-                                            "hint"), False, False, 0)
-        self.support_nolic.pack_start(row(button("Enter a licence", lambda: self.open_settings("licence"))), False, False, 0)
+        self.support_nolic.pack_start(label("This device has no licence.", "big"), False, False, 0)
+        self.support_nolic.pack_start(label(
+            "Add a licence to get remote support: help through RustDesk with Carino's relay, Carino's private support "
+            "network (VPN), and monitoring of this device."), False, False, 0)
+        self.support_nolic.pack_start(row(button("Add a licence", lambda: self.open_settings("licence"))), False, False, 0)
         self.support_opts = p.add(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10))
         self.mode_buttons, group = {}, None
         for mode, text in (("none", "Off: nobody can connect to this device"),
@@ -774,7 +776,9 @@ class Menu(Gtk.ApplicationWindow):
         self.mode_buttons.get(m.get("mode", "none"), self.mode_buttons["none"]).set_active(True)
         with self.monitoring.handler_block(self.monitoring_handler):
             self.monitoring.set_state(m.get("monitoring") == "on")
-        in_background(lambda: run("carino-support", "status"), lambda r: self.support_status.set_text(r[1]))
+        self.support_status.set_visible(has)  # without a licence, the message above says it all
+        if has:
+            in_background(lambda: run("carino-support", "status"), lambda r: self.support_status.set_text(r[1]))
 
     def apply_support(self):
         mode = next(m for m, b in self.mode_buttons.items() if b.get_active())
@@ -829,6 +833,12 @@ class Menu(Gtk.ApplicationWindow):
         return p
 
     def refresh_licence(self):
+        if not licence().get("key"):
+            self.licence_status.set_text("This device has no licence. Enter one below to get remote support: help "
+                                         "through RustDesk with Carino's relay, Carino's private support network (VPN), "
+                                         "and monitoring of this device.")
+            return
+
         def done(res):
             keep = [ln.strip() for ln in res[1].splitlines()
                     if not ln.startswith(("Remote support", "Support VPN", "Monitoring"))]
