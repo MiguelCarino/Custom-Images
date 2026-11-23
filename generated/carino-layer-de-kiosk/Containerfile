@@ -10,13 +10,18 @@ LABEL org.opencontainers.image.title="carino-layer-de-kiosk" \
       org.opencontainers.image.base.name="quay.io/fedora/fedora-bootc:45"
 
 # Packages
-RUN dnf -y install xorg-x11-server-Xorg xorg-x11-drv-libinput openbox lightdm lightdm-gtk wmctrl xmessage xset xsetroot && dnf clean all
+RUN dnf -y install xorg-x11-server-Xorg xorg-x11-drv-libinput openbox lightdm lightdm-gtk wmctrl xmessage xset xsetroot python3-gobject gtk3 pavucontrol arandr xrandr nm-connection-editor && dnf clean all
 
 # Static files (context = files/de/kiosk)
 COPY ./ /
+RUN chmod 0440 /etc/sudoers.d/*
 
 # Services (enable)
 RUN systemctl enable lightdm.service carino-kiosk-update.timer
+
+# Flatpak list (installed on first boot by flatpak-setup.service)
+RUN mkdir -p /usr/share/fedora-images/flatpaks.d && \
+    printf '%s\n' org.gnome.Epiphany > /usr/share/fedora-images/flatpaks.d/30-de-kiosk.list
 
 # Lint the resulting bootc image
 RUN bootc container lint

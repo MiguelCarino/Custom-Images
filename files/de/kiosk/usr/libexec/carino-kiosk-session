@@ -54,6 +54,10 @@ while :; do
   waiting=0
   for i in "${!ids[@]}"; do
     id="${ids[i]}"
+    # "No remote support" (carino-support remote none): RustDesk stays closed.
+    if [[ "$id" == com.rustdesk.RustDesk ]] && grep -qsx 'mode=none' /var/lib/carino-support/mode; then
+      continue
+    fi
     if (( ! installed[i] )); then
       if flatpak info "$id" >/dev/null 2>&1; then
         installed[i]=1

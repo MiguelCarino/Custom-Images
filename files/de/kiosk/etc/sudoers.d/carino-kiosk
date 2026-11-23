@@ -1,0 +1,3 @@
+# The Carino menu runs as the passwordless kiosk account. These two commands are
+# what its Support, Licence and Updates pages change; nothing else runs as root.
+kiosk ALL=(root) NOPASSWD: /usr/bin/carino-support, /usr/bin/carino-update

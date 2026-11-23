@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Kiosk window manager config (config/layers/de/kiosk.conf).
-     Deliberately missing: a root menu, any keybind that launches something,
+     Deliberately missing: a root menu, any other keybind that launches something,
      and the minimise button (there is no taskbar to restore a window from).
-     Alt+Tab switches between the apps. -->
+     Alt+Tab switches between the apps; the Windows key opens and closes the
+     Carino menu (/usr/bin/carino-menu), the one way to settings and power. -->
 <openbox_config xmlns="http://openbox.org/3.4/rc">
   <focus>
     <focusNew>yes</focusNew>
@@ -22,6 +23,12 @@
     <number>1</number>
   </desktops>
   <keyboard>
+    <keybind key="Super_L">
+      <action name="Execute"><command>carino-menu</command></action>
+    </keybind>
+    <keybind key="Super_R">
+      <action name="Execute"><command>carino-menu</command></action>
+    </keybind>
     <keybind key="A-Tab">
       <action name="NextWindow">
         <finalactions>
