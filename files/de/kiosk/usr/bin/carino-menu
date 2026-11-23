@@ -45,7 +45,8 @@ NM_TYPES = {"ethernet": "Ethernet (cable)", "wifi": "Wi-Fi", "tun": "VPN", "wire
             "bridge": "Bridge", "bond": "Bond", "vlan": "VLAN", "gsm": "Mobile", "bt": "Bluetooth"}
 
 CSS = b"""
-window, .bg { background: #14110a; color: #f2eee3; }
+window, dialog, messagedialog, .bg { background: #14110a; color: #f2eee3; }
+dialog box, messagedialog box, .dialog-action-box { background: #14110a; }
 label { color: #f2eee3; }
 .title { font-size: 22px; font-weight: 800; color: #eab308; }
 .big { font-size: 30px; font-weight: 800; }
@@ -58,6 +59,7 @@ label { color: #f2eee3; }
 .tile:hover { background: #3a3220; border-color: #eab308; }
 .tile label { font-size: 17px; font-weight: 700; }
 .tile .sub { font-size: 12px; font-weight: 400; color: #b9b19c; }
+.tile image { color: #eab308; }
 .power { min-width: 130px; padding: 12px; }
 button { background: #241f14; background-image: none; color: #f2eee3; border: 1px solid #eab308;
          border-radius: 8px; box-shadow: none; text-shadow: none; padding: 8px 14px; }
@@ -184,6 +186,17 @@ def app_icon(app_id, size=64):
                 return Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(p, size, size, True))
             except GLib.Error:
                 pass
+    return None
+
+
+def themed_icon(names, size=64):
+    """The first of the icon theme's icons that exists (symbolic ones take the CSS colour)."""
+    theme = Gtk.IconTheme.get_default()
+    for n in names:
+        if theme.has_icon(n):
+            img = Gtk.Image.new_from_icon_name(n, Gtk.IconSize.DIALOG)
+            img.set_pixel_size(size)
+            return img
     return None
 
 
@@ -439,11 +452,14 @@ class Menu(Gtk.ApplicationWindow):
         mode = remote_mode()
         apps = [a for a in kiosk_apps() if not (a == RUSTDESK and mode == "none")]
         if apps:
-            self.tiles.pack_start(row(*(self.tile(app_name(a), "", app_icon(a), lambda a=a: self.launch("flatpak", "run", a))
+            self.tiles.pack_start(row(*(self.tile(app_name(a), "", app_icon(a) or themed_icon(["application-x-executable-symbolic"]),
+                                                  lambda a=a: self.launch("flatpak", "run", a))
                                         for a in apps), spacing=18, center=True), False, False, 0)
         url = self.cfg["BROWSER_URL"]
-        self.tiles.pack_start(row(self.tile("Browser", url.split("//")[-1], app_icon(BROWSER), lambda: self.open_url(url)),
-                                  self.tile("Settings", "Device, network, support…", None, self.open_settings),
+        browser_icon = themed_icon(["web-browser-symbolic", "applications-internet"])
+        settings_icon = themed_icon(["preferences-system-symbolic", "emblem-system-symbolic", "preferences-system"])
+        self.tiles.pack_start(row(self.tile("Browser", url.split("//")[-1], browser_icon, lambda: self.open_url(url)),
+                                  self.tile("Settings", "Device, network, support…", settings_icon, self.open_settings),
                                   spacing=18, center=True), False, False, 0)
         clear(self.banner)
         lic = licence()
