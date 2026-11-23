@@ -60,20 +60,28 @@ Technicians can still join a device by hand with a raw Headscale key:
 
 ## Remote modes (the customer's choice)
 
-| Mode | `sudo carino-support remote …` | Menu (Windows key › Support) |
-|---|---|---|
-| `carino` | Carino supports the machine: RustDesk via `rus.carino.systems`, support account and VPN on | Carino Systems supports this device |
-| `public` | No Carino: RustDesk uses RustDesk's public servers; support account and VPN off | No Carino: public servers |
-| `custom HOST KEY` | No Carino: RustDesk uses the customer's own server | No Carino: our own server |
-| `none` | No remote support: everything off, and the kiosk keeps RustDesk closed | No remote support at all |
+**Remote support starts off.** On a new device `carino-support-init.service` sets mode `none` on
+first boot: the support account is disabled, RustDesk has no server and the kiosk keeps it closed.
+Nothing else is possible until a licence is entered. Turning any mode on asks the person to agree
+first: the menu shows a dialog, the command line asks at the terminal, and `--yes` says they already
+did. Activating an online licence asks once for both support and monitoring, then turns both on.
 
-`carino-support off` / `on` are short for `remote none` / `remote carino`. The mode is rewritten into
-every account's RustDesk settings (only the server lines; the rest is kept) and RustDesk restarts.
+| Mode | `sudo carino-support remote …` | Needs |
+|---|---|---|
+| `none` | Off: nobody can connect (the default) | nothing |
+| `carino` | Carino supports the device: RustDesk via `rus.carino.systems`, the support account and VPN on | an online licence (CARI-) and agreement |
+| `public` | Without Carino: RustDesk with RustDesk's public servers | a licence and agreement |
+| `custom HOST KEY` | Without Carino: RustDesk with the customer's own server | a licence and agreement |
+
+**Monitoring** (the daily check-in) has its own switch: `sudo carino-support monitoring on|off`, or
+Settings › Remote support. On needs an online licence and agreement; off means the device sends
+Carino nothing. `carino-support off` / `on` are short for `remote none` / `remote carino`. The mode is
+rewritten into every account's RustDesk settings (only the server lines) and RustDesk restarts.
 State: `/var/lib/carino-support/mode` and `licence`.
 
 Keep customers apart with a Headscale access policy: each organization has its own Headscale user
-(`org-<name>`), so a policy can let each one reach Carino's support devices only, never another
-organization's machines. **Not set up yet** on the Beelink.
+(`org-<tenant>`), so a policy can let each one reach Carino's support devices only. **Not set up yet**
+on the Beelink.
 
 ## Giving support
 
