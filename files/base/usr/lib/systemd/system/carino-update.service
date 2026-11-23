@@ -1,0 +1,11 @@
+[Unit]
+Description=Carino weekly update: download the next OS image and apps (applied at shutdown)
+Documentation=file:///usr/share/doc/carino/UPDATES.md
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/carino-update run
+Nice=10
+IOSchedulingClass=idle

@@ -1,0 +1,47 @@
+[Plymouth Theme]
+Name=Carino
+Description=Carino Systems boot splash: the gold C over Fedora's spinner animation (its frames are copied in at build time by carino-boot-splash).
+ModuleName=two-step
+
+[two-step]
+Font=Red Hat Display 12
+TitleFont=Red Hat Display 30
+ImageDir=/usr/share/plymouth/themes/carino
+DialogHorizontalAlignment=.5
+DialogVerticalAlignment=.382
+TitleHorizontalAlignment=.5
+TitleVerticalAlignment=.382
+HorizontalAlignment=.5
+VerticalAlignment=.75
+WatermarkHorizontalAlignment=.5
+WatermarkVerticalAlignment=.42
+Transition=none
+TransitionDuration=0.0
+BackgroundStartColor=0x14110a
+BackgroundEndColor=0x14110a
+ProgressBarBackgroundColor=0x3a3220
+ProgressBarForegroundColor=0xeab308
+MessageBelowAnimation=true
+
+[boot-up]
+UseEndAnimation=false
+
+[shutdown]
+UseEndAnimation=false
+
+[reboot]
+UseEndAnimation=false
+
+[updates]
+SuppressMessages=true
+ProgressBarShowPercentComplete=true
+UseProgressBar=true
+Title=Installing updates...
+SubTitle=Do not turn off this device
+
+[system-upgrade]
+SuppressMessages=true
+ProgressBarShowPercentComplete=true
+UseProgressBar=true
+Title=Upgrading the system...
+SubTitle=Do not turn off this device
