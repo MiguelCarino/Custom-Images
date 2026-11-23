@@ -45,6 +45,10 @@ HOME_URL="https://images.carino.systems/"
 SUPPORT_URL="https://carino.systems/"
 OSR
 ln -sf ../usr/lib/os-release /etc/os-release
+# generic-release keeps the file name /usr/lib/fedora-release (with /etc/system-release
+# and /etc/redhat-release pointing at it) because tools look for it to tell the
+# family. Its text is what they show: "Generic release 45 (Generic)" becomes ours.
+echo "Carino Images release $version" > /usr/lib/fedora-release
 
 # Nothing from Fedora's identity may be left behind.
 if rpm -qa | grep -E '^fedora-(release|logos)'; then
