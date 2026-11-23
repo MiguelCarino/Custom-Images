@@ -155,7 +155,8 @@ def main():
     except urllib.error.HTTPError as e:
         print(f"carino-checkin: Carino answered {e.code}", file=sys.stderr)
         if e.code == 401:
-            save_licence({"state": "unknown", "message": "Carino doesn't know this machine any more. Enter the licence again."})
+            save_licence({"state": "unknown", "message": "This device was removed from its licence. "
+                                                         "Enter a licence again for Carino support."})
         return 1
     except (OSError, ValueError) as e:
         print(f"carino-checkin: couldn't reach Carino ({e}); trying again later", file=sys.stderr)

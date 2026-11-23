@@ -816,6 +816,7 @@ class Menu(Gtk.ApplicationWindow):
         self.key_entry = Gtk.Entry(placeholder_text="CARI-XXXX-XXXX-XXXX-XXXX", width_chars=30)
         p.add(row(self.key_entry, button("Activate", self.activate)))
         p.add(row(*self.link_buttons()))
+        p.add(row(button("Remove the licence from this device", self.remove_licence)))
         p.add_adv(label("CISO- keys are for isolated organizations: checked on this device, nothing connects."))
         p.add_adv(row(button("Send this device's details to Carino now", self.checkin_now),
                       button("Show what is sent", self.show_sent)))
@@ -847,10 +848,70 @@ class Menu(Gtk.ApplicationWindow):
                 "version, network addresses and RustDesk ID. Never passwords, files or anything typed.\n\n"
                 "Both can be turned off at any time in Settings › Remote support."):
             return
+        self.run_activate(key, isolated)
+
+    def run_activate(self, key, isolated, replace=None):
+        """Activate; when every device of the licence is in use, ask which one this device replaces."""
         self.licence_status.set_text("Activating… this takes up to a minute.")
-        self.after(["carino-support", "activate", key, "--yes"],
-                   "Licence saved." if isolated else "Activated. Carino support and monitoring are on.",
-                   self.refresh_licence, clear_=[self.key_entry], root=True, timeout=180)
+        cmd = ["carino-support", "activate", key, "--yes"] + (["--replace", replace] if replace else [])
+
+        def done(res):
+            ok, out = res
+            # carino-support lists the devices holding the licence as "FULL DEVICE NAME LAST-CHECK-IN"
+            full = [ln.split(" ", 3)[1:] for ln in out.splitlines() if ln.startswith("FULL ") and len(ln.split(" ")) >= 4]
+            if not ok and full and not replace:
+                pick = self.choose_machine(full)
+                if pick:
+                    self.run_activate(key, isolated, pick)
+                else:
+                    self.refresh_licence()
+                return
+            self.message(("Licence saved." if isolated else "Activated. Carino support and monitoring are on.") if ok
+                         else (out or "It didn't work."), error=not ok)
+            if ok:
+                self.key_entry.set_text("")
+            self.refresh_licence()
+        in_background(lambda: run(*cmd, root=True, timeout=180), done)
+
+    def choose_machine(self, machines):
+        """The licence is full: the device to remove from it (its id), or None."""
+        d = Gtk.Dialog(title="This licence is in use on every device it covers", transient_for=self, modal=True)
+        d.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Remove it and use this device", Gtk.ResponseType.OK)
+        box = d.get_content_area()
+        box.set_spacing(8)
+        box.set_border_width(14)
+        box.pack_start(label("Choose a device to remove from the licence. It loses Carino support, and this device "
+                             "takes its place. Or cancel and ask Carino for a licence that covers more devices."),
+                       False, False, 0)
+        first, radios = None, []
+        for dev, host, seen in machines:
+            rb = Gtk.RadioButton.new_with_label_from_widget(first, f"{host} (last check-in {seen})")
+            first = first or rb
+            radios.append((rb, dev))
+            box.pack_start(rb, False, False, 0)
+        d.show_all()
+        ok = d.run() == Gtk.ResponseType.OK
+        pick = next((dev for rb, dev in radios if rb.get_active()), None) if ok else None
+        d.destroy()
+        return pick
+
+    def remove_licence(self):
+        if not licence().get("key"):
+            self.message("There is no licence on this device.")
+            return
+        if not self.agree("Remove the licence from this device?",
+                          "Carino support ends on this device: Carino can no longer connect, it leaves Carino's "
+                          "support network and sends nothing more. Its place on the licence is freed for another "
+                          "device. The device and its data stay as they are."):
+            return
+        self.licence_status.set_text("Removing…")
+
+        def done(res):
+            ok, out = res
+            self.message((out.splitlines()[-1] if out else "Licence removed.") if ok else (out or "It didn't work."),
+                         error=not ok)
+            self.refresh_licence()
+        in_background(lambda: run("carino-support", "remove", "--yes", root=True, timeout=90), done)
 
     def checkin_now(self):
         self.after(["carino-support", "checkin"], "Sent.", self.refresh_licence, root=True)

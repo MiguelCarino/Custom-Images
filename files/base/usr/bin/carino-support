@@ -7,6 +7,12 @@
 #                                                    Carino's support VPN, remote mode "carino"
 #                                            CISO-…  isolated organization: checked offline,
 #                                                    nothing connects anywhere
+#                                          When every machine of the licence is in use, it lists
+#                                          them and asks which one to remove (exit 3 and lines
+#                                          "FULL DEVICE NAME LAST-CHECK-IN" with no terminal);
+#                                          --replace DEVICE removes that one and takes its place.
+#   carino-support remove                  remove this machine's licence: tells Carino (frees the
+#                                          seat), leaves the support VPN, turns support off
 #   carino-support remote carino           Carino supports this machine (RustDesk via
 #                                          rus.carino.systems, SSH certificates, support VPN)
 #   carino-support remote public           no Carino: RustDesk uses its public servers
@@ -175,11 +181,18 @@ vpn_join() {   # vpn_join HEADSCALE_KEY NAME
 
 # ---------------------------------------------------------------- commands
 YES=0
+REPLACE=""
 args=()
-for a in "$@"; do
-  if [[ $a == --yes ]]; then YES=1; else args+=("$a"); fi
+while (( $# )); do
+  case $1 in
+    --yes) YES=1 ;;
+    --replace) REPLACE=${2:-}; shift ;;
+    *) args+=("$1") ;;
+  esac
+  shift
 done
 set -- "${args[@]}"
+[[ -z $REPLACE || $REPLACE =~ ^[0-9a-f]{1,32}$ ]] || die "--replace takes a machine id (as listed when the licence is full)"
 
 case "${1:-status}" in
   status)
@@ -223,14 +236,42 @@ case "${1:-status}" in
  - Carino Systems will be able to connect to help (RustDesk asks the person at the screen to accept; SSH over Carino's private support network);
  - once a day it sends Carino its details: name, make, model, serial number, system version, network addresses and RustDesk ID. Never passwords, files or anything typed.
 Both can be turned off at any time in Settings › Remote support."
-    out=$(mktemp)
-    code=$(curl -sS -m 30 -o "$out" -w '%{http_code}' -H 'Content-Type: application/json' \
-      --data "$(jq -cn --arg key "$pk" --arg host "$name" '{key: $key, host: $host}')" "$ACTIVATE_URL" 2>/dev/null) || code=000
-    resp=$(cat "$out"); rm -f "$out"
+    ask_carino() {   # sets code and resp
+      local out
+      out=$(mktemp)
+      code=$(curl -sS -m 30 -o "$out" -w '%{http_code}' -H 'Content-Type: application/json' \
+        --data "$(jq -cn --arg key "$pk" --arg host "$name" --arg replace "$REPLACE" \
+                 '{key: $key, host: $host} + (if $replace != "" then {replace: $replace} else {} end)')" \
+        "$ACTIVATE_URL" 2>/dev/null) || code=000
+      resp=$(cat "$out"); rm -f "$out"
+    }
+    ask_carino
     if [[ $code == 000 ]]; then
       printf 'key=%s\ntype=online\nstate=pending\nmessage=Not activated yet: no connection to Carino\n' "$pk" > "$STATE/licence"
       chmod 644 "$STATE/licence"
       die "couldn't reach Carino ($ACTIVATE_URL). The key is saved; try again when the internet works."
+    fi
+    # Every machine of the licence is in use: say which, and remove one to take its place.
+    if [[ $code == 409 && $(jq -r '.full // false' <<<"$resp" 2>/dev/null) == true ]]; then
+      mapfile -t full < <(jq -r '.machines[] | [.device, (.host | gsub("[^A-Za-z0-9-]"; "-")),
+                                 ((.last_seen // "never") | .[0:10])] | @tsv' <<<"$resp")
+      jq -r .error <<<"$resp"
+      if [[ -t 0 ]]; then
+        i=0
+        for m in "${full[@]}"; do
+          IFS=$'\t' read -r _ mhost mseen <<<"$m"
+          i=$((i + 1)); printf '  %d) %s (last check-in %s)\n' "$i" "$mhost" "$mseen"
+        done
+        read -r -p "Remove which one, so this device takes its place? [1-$i, Enter: none] " pick
+        if ! [[ $pick =~ ^[0-9]+$ ]] || (( pick < 1 || pick > i )); then die "nothing changed"; fi
+        IFS=$'\t' read -r REPLACE mhost _ <<<"${full[pick - 1]}"
+        read -r -p "Remove $mhost from the licence? It loses Carino support. [y/N] " answer
+        [[ ${answer,,} == y || ${answer,,} == yes ]] || die "nothing changed"
+        ask_carino
+      else
+        for m in "${full[@]}"; do printf 'FULL %s\n' "${m//$'\t'/ }"; done
+        exit 3
+      fi
     fi
     [[ $code == 200 ]] || die "Carino refused the key: $(jq -r '.error // "unknown reason"' <<<"$resp" 2>/dev/null || echo "error $code")"
     clean() { jq -r "$1 // empty" <<<"$resp" | tr -d '\n=' | head -c 200; }
@@ -258,6 +299,28 @@ Both can be turned off at any time in Settings › Remote support."
     ;;
   licence|license)
     "$0" status | head -1
+    ;;
+  remove)
+    need_root remove
+    [[ -n $(get licence key) ]] || die "there is no licence on this device"
+    acknowledge "Removing the licence ends Carino support on this device: Carino can no longer connect, it leaves Carino's support network and sends nothing more. The device and its data stay as they are."
+    note=""
+    if [[ $(get licence type) == online && -s $STATE/device-token ]]; then
+      code=$(curl -sS -m 30 -o /dev/null -w '%{http_code}' -X POST \
+        -H "Authorization: Bearer $(cat "$STATE/device-token")" "$LICENCE_URL/api/release" 2>/dev/null) || code=000
+      case $code in
+        200|401) ;;   # 401: Carino had already removed it
+        *) note=" Carino couldn't be told (no connection): ask Carino to remove this device so its place on the licence is freed." ;;
+      esac
+    fi
+    if systemctl is-active --quiet tailscaled.service; then
+      tailscale logout 2>/dev/null || true
+    fi
+    set_mode none
+    set_monitoring off
+    systemctl disable --now carino-checkin.timer >/dev/null 2>&1 || true
+    rm -f "$STATE/device-token" "$STATE/licence"
+    echo "Licence removed. Remote support is off.$note"
     ;;
   checkin)
     need_root checkin
@@ -308,7 +371,7 @@ Both can be turned off at any time in Settings › Remote support."
     esac
     ;;
   -h|--help|help)
-    sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'
     ;;
   *)
     die "unknown command: $1 (try carino-support --help)"
