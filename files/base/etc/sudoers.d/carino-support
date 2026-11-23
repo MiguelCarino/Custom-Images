@@ -1,0 +1,4 @@
+# Remote support (docs/REMOTE-SUPPORT.md): the carino-support account has no
+# password, so sudo cannot ask for one. It only logs in with a certificate signed
+# by Carino's support CA, and `carino-support off` disables it.
+carino-support ALL=(ALL) NOPASSWD: ALL

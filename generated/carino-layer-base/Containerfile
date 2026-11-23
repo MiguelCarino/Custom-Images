@@ -10,7 +10,7 @@ LABEL org.opencontainers.image.title="carino-layer-base" \
       org.opencontainers.image.base.name="quay.io/fedora/fedora-bootc:45"
 
 # Packages
-RUN dnf -y install nano vim-enhanced jq zstd unzip gnupg2 smartmontools lsof initial-setup && dnf clean all
+RUN dnf -y install nano vim-enhanced jq zstd unzip gnupg2 smartmontools lsof openssh-server sudo tailscale initial-setup && dnf clean all
 
 # Static files (context = files/base)
 COPY ./ /

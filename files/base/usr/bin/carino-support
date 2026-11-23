@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# carino-support — remote support on this machine (docs/REMOTE-SUPPORT.md).
+#
+#   carino-support status          what is on, and how Carino reaches this machine
+#   carino-support join KEY [NAME] join Carino's support VPN with a one-time key made for
+#                                  this customer (NAME: the machine's name there; default
+#                                  the hostname)
+#   carino-support off             stop all remote support: leave the VPN, disable the
+#                                  carino-support account (its SSH certificates stop working)
+#   carino-support on              allow it again (the VPN reconnects if it was joined)
+#
+# Nothing here ships a password or a private key. The image carries only public values
+# (/usr/share/carino-support/support.conf): the VPN address, RustDesk's server and key,
+# and the CA that signs Carino's short-lived SSH certificates.
+
+set -euo pipefail
+
+CONF=/usr/share/carino-support/support.conf
+ACCOUNT=carino-support
+# shellcheck source=/dev/null
+. "$CONF"
+
+need_root() {
+  (( EUID == 0 )) || { echo "carino-support $1: run it with sudo" >&2; exit 1; }
+}
+
+account_enabled() {
+  # Disabled = expired (chage -E 0): PAM refuses it, certificates included.
+  local exp
+  exp=$(getent shadow "$ACCOUNT" | cut -d: -f8)
+  [[ -z $exp || $exp == -1 || $exp -gt $(( $(date +%s) / 86400 )) ]]
+}
+
+vpn_ip() {   # this machine's VPN address, or nothing when it isn't connected
+  systemctl is-active --quiet tailscaled.service && tailscale ip -4 2>/dev/null | head -1
+}
+
+case "${1:-status}" in
+  status)
+    if ! getent passwd "$ACCOUNT" >/dev/null; then
+      echo "Support account:  missing (it is created at boot by systemd-sysusers)"
+    elif [[ $EUID -ne 0 ]]; then
+      echo "Support account:  present (run with sudo to see whether it is enabled)"
+    elif account_enabled; then
+      echo "Support account:  enabled (SSH with a certificate signed by Carino's support CA)"
+    else
+      echo "Support account:  DISABLED (carino-support on to allow it)"
+    fi
+    if ip=$(vpn_ip) && [[ -n $ip ]]; then
+      echo "Support VPN:      connected as $ip ($VPN_URL)"
+    elif systemctl is-enabled --quiet tailscaled.service; then
+      echo "Support VPN:      not joined (carino-support join KEY)"
+    else
+      echo "Support VPN:      off"
+    fi
+    echo "RustDesk server:  $RUSTDESK_SERVER (key $RUSTDESK_KEY)"
+    ;;
+  join)
+    need_root join
+    key=${2:-}
+    [[ -n $key ]] || { echo "usage: carino-support join KEY [NAME]" >&2; exit 2; }
+    name=${3:-$(hostname -s)}
+    systemctl enable --now tailscaled.service
+    # --accept-dns=false: the customer's own DNS stays untouched.
+    tailscale up --login-server "$VPN_URL" --authkey "$key" --hostname "$name" \
+      --accept-dns=false --reset
+    echo "Joined $VPN_URL as $name ($(tailscale ip -4 | head -1))"
+    ;;
+  off)
+    need_root off
+    chage -E 0 "$ACCOUNT"
+    pkill -u "$ACCOUNT" 2>/dev/null || true          # end sessions in progress
+    # Stopping the service is enough: it keeps its VPN identity for `on`.
+    systemctl disable --now tailscaled.service 2>/dev/null || true
+    echo "Remote support is off: VPN down, $ACCOUNT disabled. RustDesk still needs someone"
+    echo "at the screen to accept, unless an unattended password was set in its settings."
+    ;;
+  on)
+    need_root on
+    chage -E -1 "$ACCOUNT"
+    systemctl enable --now tailscaled.service      # reconnects by itself if it was joined
+    echo "Remote support is on."
+    ;;
+  -h|--help|help)
+    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+    ;;
+  *)
+    echo "unknown command: $1 (try carino-support --help)" >&2
+    exit 2
+    ;;
+esac
