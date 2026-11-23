@@ -186,9 +186,12 @@ case "${1:-status}" in
         die "couldn't reach Carino to activate ($ACTIVATE_URL). The key is saved; try again when the internet works."; }
     org=$(jq -r '.org // empty' <<<"$resp"); authkey=$(jq -r '.authkey // empty' <<<"$resp")
     [[ -n $authkey ]] || die "Carino refused the key: $(jq -r '.error // "unknown reason"' <<<"$resp" 2>/dev/null || echo "$resp")"
-    vpn_join "$authkey" "$name"
-    printf 'key=%s\ntype=online\norg=%s\nstatus=active\nactivated=%s\n' "$pk" "${org//[$'\n=']/ }" "$(date +%F)" > "$STATE/licence"
+    org=${org//[$'\n=']/ }
+    printf 'key=%s\ntype=online\norg=%s\nstatus=activated, VPN not joined yet\n' "$pk" "$org" > "$STATE/licence"
     chmod 644 "$STATE/licence"
+    # A failed join can be retried with the same key: Carino counts one seat per machine name.
+    vpn_join "$authkey" "$name" || die "activated, but joining Carino's VPN failed. Try again; it won't use another seat."
+    printf 'key=%s\ntype=online\norg=%s\nstatus=active\nactivated=%s\n' "$pk" "$org" "$(date +%F)" > "$STATE/licence"
     set_mode carino
     echo "Activated for $org. Carino support is on."
     ;;
