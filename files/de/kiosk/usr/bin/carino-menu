@@ -1,10 +1,15 @@
 #!/usr/bin/python3 -I
 """carino-menu: the kiosk's Start menu, opened and closed with the Windows key (de/kiosk layer).
 
-Start: a grid of the kiosk's apps, the Browser and Settings, and the power buttons.
-Settings: Wi-Fi, Ethernet, Sound and camera, Display, Date and time, Keyboard, Device name,
-Remote support, Licence, Updates, About. Each page is simple first; "Show advanced settings"
-at the bottom reveals what a technician needs.
+Start: the clock, then the kiosk's apps on the first row, Browser and Settings on the next,
+then Log out, Suspend, Restart and Shut down.
+Settings: About this device (the mark, its name and everything about it), Network (every
+interface, its connection type and settings), Date and time, Sound and camera, Display,
+Keyboard, Remote support, Licence, Updates. Each page is simple first; "Show advanced
+settings" reveals what a technician needs.
+
+Remote support is off until a licence is entered; turning any of it on asks the person to
+agree first (carino-support gets --yes only after they did).
 
 Root-only changes go through `sudo -n carino-support` / `sudo -n carino-update` (allowed for
 the kiosk account in /etc/sudoers.d/carino-kiosk); networks, power, the device name, time and
@@ -29,18 +34,26 @@ CONF = "/usr/share/carino-kiosk/menu.conf"
 APPS_DIR = "/usr/share/carino-kiosk/apps.d"
 LOGO = "/usr/share/plymouth/themes/carino/watermark.png"
 SUPPORT_CONF = "/usr/share/carino-support/support.conf"
+STATE = "/var/lib/carino-support"
 BROWSER = "org.gnome.Epiphany"
+RUSTDESK = "com.rustdesk.RustDesk"
 KEYMAPS = [("us", "English (US)"), ("latam", "Spanish (Latin America)"), ("es", "Spanish (Spain)"),
            ("gb", "English (UK)"), ("br", "Portuguese (Brazil)"), ("fr", "French"), ("de", "German"),
            ("it", "Italian")]
+NM_TYPES = {"ethernet": "Ethernet (cable)", "wifi": "Wi-Fi", "tun": "VPN", "wireguard": "VPN",
+            "bridge": "Bridge", "bond": "Bond", "vlan": "VLAN", "gsm": "Mobile", "bt": "Bluetooth"}
 
 CSS = b"""
 window, .bg { background: #14110a; color: #f2eee3; }
 label { color: #f2eee3; }
 .title { font-size: 22px; font-weight: 800; color: #eab308; }
+.big { font-size: 30px; font-weight: 800; }
+.clock { font-size: 26px; font-weight: 800; color: #f2eee3; }
+.date { color: #b9b19c; }
 .hint { color: #b9b19c; }
 .warn { background: #3a2a0a; border: 1px solid #eab308; border-radius: 10px; padding: 12px; }
-.tile { background: #241f14; border: 1px solid #5a4d2e; border-radius: 16px; padding: 18px; min-width: 170px; min-height: 120px; }
+.card { background: #1d1910; border: 1px solid #3a3220; border-radius: 12px; padding: 14px; }
+.tile { background: #241f14; border: 1px solid #5a4d2e; border-radius: 16px; padding: 18px; min-width: 190px; min-height: 120px; }
 .tile:hover { background: #3a3220; border-color: #eab308; }
 .tile label { font-size: 17px; font-weight: 700; }
 .tile .sub { font-size: 12px; font-weight: 400; color: #b9b19c; }
@@ -51,7 +64,10 @@ button label { color: #f2eee3; }
 button:hover { background: #3a3220; }
 button:active { background: #eab308; }
 button:active label { color: #14110a; }
+button:disabled { border-color: #3a3220; }
+button:disabled label { color: #6b6250; }
 radiobutton label, checkbutton label { color: #f2eee3; }
+radiobutton:disabled label { color: #6b6250; }
 radio, check { background: #241f14; border: 1px solid #eab308; color: #eab308; }
 radio:checked, check:checked { background: #eab308; color: #14110a; }
 entry, textview text, combobox button { background: #241f14; color: #f2eee3; border: 1px solid #5a4d2e; }
@@ -103,9 +119,10 @@ def in_background(work, done):
     threading.Thread(target=lambda: GLib.idle_add(done, work()), daemon=True).start()
 
 
-def label(text, *classes, wrap=True, xalign=0.0):
+def label(text, *classes, wrap=True, xalign=0.0, selectable=False):
     lab = Gtk.Label(label=text, xalign=xalign)
     lab.set_line_wrap(wrap)
+    lab.set_selectable(selectable)
     for c in classes:
         lab.get_style_context().add_class(c)
     return lab
@@ -119,11 +136,23 @@ def button(text, cb, *classes):
     return b
 
 
-def row(*widgets, spacing=8):
-    box = Gtk.Box(spacing=spacing)
+def row(*widgets, spacing=8, center=False):
+    box = Gtk.Box(spacing=spacing, halign=Gtk.Align.CENTER if center else Gtk.Align.FILL)
     for w in widgets:
         box.pack_start(w, False, False, 0)
     return box
+
+
+def clear(box):
+    for c in box.get_children():
+        box.remove(c)
+
+
+def logo(width, height):
+    try:
+        return Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(LOGO, width, height, True))
+    except GLib.Error:
+        return label("Carino Systems", "title")
 
 
 def kiosk_apps():
@@ -157,12 +186,21 @@ def app_icon(app_id, size=64):
     return None
 
 
+def licence():
+    return kv(f"{STATE}/licence")
+
+
+def remote_mode():
+    return kv(f"{STATE}/mode").get("mode", "none")
+
+
 class Page(Gtk.Box):
     """A Settings page: simple controls first, the advanced ones behind a switch."""
 
     def __init__(self, title, hint=None):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=24)
-        self.pack_start(label(title, "title"), False, False, 0)
+        if title:
+            self.pack_start(label(title, "title"), False, False, 0)
         if hint:
             self.pack_start(label(hint, "hint"), False, False, 0)
         self.simple = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
@@ -197,16 +235,26 @@ class Menu(Gtk.ApplicationWindow):
         self.set_decorated(False)
         self.set_keep_above(True)
         self.set_position(Gtk.WindowPosition.CENTER)
-        self.set_default_size(980, 640)
+        self.set_default_size(1000, 680)
         self.connect("key-press-event", self.on_key)
         self.connect("delete-event", lambda *_: self.hide() or True)
         self.refreshers = {}
+        self.clocks = []
         self.views = Gtk.Stack(transition_type=Gtk.StackTransitionType.SLIDE_LEFT_RIGHT)
         self.views.add_named(self.start_view(), "start")
         self.views.add_named(self.settings_view(), "settings")
         self.add(self.views)
+        self.tick()
+        GLib.timeout_add_seconds(15, self.tick)
 
     # ---- basics
+    def tick(self):
+        now = GLib.DateTime.new_now_local()
+        for clock, date in self.clocks:
+            clock.set_text(now.format("%H:%M"))
+            date.set_text(now.format("%A %d %B %Y"))
+        return True
+
     def on_key(self, _w, ev):
         if ev.keyval in (Gdk.KEY_Super_L, Gdk.KEY_Super_R):
             self.hide()
@@ -224,15 +272,25 @@ class Menu(Gtk.ApplicationWindow):
             self.hide()
             return
         self.views.set_visible_child_name("start")
+        self.refresh_start()
         self.show_all()
         self.present()
-        self.refresh_banner()
 
     def message(self, text, error=False):
         d = Gtk.MessageDialog(transient_for=self, modal=True, buttons=Gtk.ButtonsType.OK,
                               message_type=Gtk.MessageType.ERROR if error else Gtk.MessageType.INFO, text=text)
         d.run()
         d.destroy()
+
+    def agree(self, title, text):
+        """The acknowledgement before anything that lets someone in or sends data out."""
+        d = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.QUESTION,
+                              buttons=Gtk.ButtonsType.NONE, text=title)
+        d.format_secondary_text(text)
+        d.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "I agree", Gtk.ResponseType.OK)
+        ok = d.run() == Gtk.ResponseType.OK
+        d.destroy()
+        return ok
 
     def launch(self, *cmd):
         spawn(*cmd)
@@ -241,12 +299,12 @@ class Menu(Gtk.ApplicationWindow):
     def open_url(self, url):
         self.launch("flatpak", "run", BROWSER, url)
 
-    def after(self, cmd, ok_text, then=None, clear=(), root=False, timeout=60):
+    def after(self, cmd, ok_text, then=None, clear_=(), root=False, timeout=60):
         """Run cmd off the UI thread, say how it went, then refresh."""
         def done(res):
             ok, out = res
             self.message(ok_text if ok else (out or "It didn't work."), error=not ok)
-            for e in clear:
+            for e in clear_:
                 e.set_text("")
             if then:
                 then()
@@ -256,44 +314,27 @@ class Menu(Gtk.ApplicationWindow):
         head = Gtk.Box(spacing=12, margin=14)
         if back:
             head.pack_start(button("‹ Start", lambda: self.views.set_visible_child_name("start")), False, False, 0)
-        try:
-            pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(LOGO, 140, 62, True)
-            head.pack_start(Gtk.Image.new_from_pixbuf(pix), False, False, 0)
-        except GLib.Error:
-            head.pack_start(label("Carino Systems", "title"), False, False, 0)
+        head.pack_start(logo(140, 62), False, False, 0)
         if title:
             head.pack_start(label(title, "title"), False, False, 12)
         head.pack_end(button("Close", self.hide), False, False, 0)
+        times = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
+        clock, date = label("", "clock", xalign=1.0), label("", "date", xalign=1.0)
+        times.pack_start(clock, False, False, 0)
+        times.pack_start(date, False, False, 0)
+        self.clocks.append((clock, date))
+        head.pack_end(times, False, False, 12)
         return head
 
-    # ---- Start
+    # ---- Start: apps, then Browser and Settings, then power
     def start_view(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         box.get_style_context().add_class("bg")
         box.pack_start(self.header(), False, False, 0)
         self.banner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_start=24, margin_end=24)
         box.pack_start(self.banner, False, False, 0)
-
-        grid = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=4, min_children_per_line=2,
-                           column_spacing=18, row_spacing=18, homogeneous=True, margin=24)
-        url = self.cfg["BROWSER_URL"]
-        tiles = [(app_name(a), "", app_icon(a), lambda a=a: self.launch("flatpak", "run", a)) for a in kiosk_apps()]
-        tiles.append(("Browser", url.split("//")[-1], app_icon(BROWSER), lambda: self.open_url(url)))
-        tiles.append(("Settings", "Network, sound, support, licence…", None, self.open_settings))
-        for name, sub, icon, cb in tiles:
-            b = Gtk.Button()
-            b.get_style_context().add_class("tile")
-            inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, valign=Gtk.Align.CENTER)
-            if icon:
-                inner.pack_start(icon, False, False, 0)
-            inner.pack_start(label(name, xalign=0.5), False, False, 0)
-            if sub:
-                inner.pack_start(label(sub, "sub", xalign=0.5), False, False, 0)
-            b.add(inner)
-            b.connect("clicked", lambda _b, cb=cb: cb())
-            grid.add(b)
-        box.pack_start(grid, True, True, 0)
-
+        self.tiles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18, margin=24, valign=Gtk.Align.CENTER)
+        box.pack_start(self.tiles, True, True, 0)
         power = Gtk.Box(spacing=12, margin=18, halign=Gtk.Align.CENTER)
         for text, cmd in (("Log out", ["loginctl", "terminate-session", os.environ.get("XDG_SESSION_ID", "self")]),
                           ("Suspend", ["systemctl", "suspend"]),
@@ -305,21 +346,44 @@ class Menu(Gtk.ApplicationWindow):
                              xalign=0.5), False, False, 12)
         return box
 
-    def refresh_banner(self):
-        for c in self.banner.get_children():
-            self.banner.remove(c)
-        lic = kv("/var/lib/carino-support/licence")
-        if lic.get("state") not in ("expired", "revoked", "unknown"):
-            return
-        w = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        w.get_style_context().add_class("warn")
-        w.pack_start(label(lic.get("message") or "The support licence has expired. This device keeps working."),
-                     False, False, 0)
-        w.pack_start(row(*(button(text, lambda u=self.links.get(k): self.open_url(u))
-                           for k, text in (("LINK_CONTACT", "Contact Carino"), ("LINK_LICENCE", "Licences"),
-                                           ("LINK_SHOP", "Renew in the shop")) if self.links.get(k))), False, False, 0)
-        self.banner.pack_start(w, False, False, 0)
-        self.banner.show_all()
+    def tile(self, name, sub, icon, cb):
+        b = Gtk.Button()
+        b.get_style_context().add_class("tile")
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, valign=Gtk.Align.CENTER)
+        if icon:
+            inner.pack_start(icon, False, False, 0)
+        inner.pack_start(label(name, xalign=0.5), False, False, 0)
+        if sub:
+            inner.pack_start(label(sub, "sub", xalign=0.5), False, False, 0)
+        b.add(inner)
+        b.connect("clicked", lambda _b: cb())
+        return b
+
+    def refresh_start(self):
+        clear(self.tiles)
+        mode = remote_mode()
+        apps = [a for a in kiosk_apps() if not (a == RUSTDESK and mode == "none")]
+        if apps:
+            self.tiles.pack_start(row(*(self.tile(app_name(a), "", app_icon(a), lambda a=a: self.launch("flatpak", "run", a))
+                                        for a in apps), spacing=18, center=True), False, False, 0)
+        url = self.cfg["BROWSER_URL"]
+        self.tiles.pack_start(row(self.tile("Browser", url.split("//")[-1], app_icon(BROWSER), lambda: self.open_url(url)),
+                                  self.tile("Settings", "Device, network, support…", None, self.open_settings),
+                                  spacing=18, center=True), False, False, 0)
+        clear(self.banner)
+        lic = licence()
+        if lic.get("state") in ("expired", "revoked", "unknown"):
+            w = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            w.get_style_context().add_class("warn")
+            w.pack_start(label(lic.get("message") or "The support licence has expired. This device keeps working."),
+                         False, False, 0)
+            w.pack_start(row(*self.link_buttons()), False, False, 0)
+            self.banner.pack_start(w, False, False, 0)
+
+    def link_buttons(self):
+        return [button(text, lambda u=self.links.get(k): self.open_url(u))
+                for k, text in (("LINK_CONTACT", "Contact Carino"), ("LINK_LICENCE", "Licences"),
+                                ("LINK_SHOP", "Buy or renew")) if self.links.get(k)]
 
     def confirm(self, what, cmd):
         d = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.QUESTION,
@@ -329,9 +393,9 @@ class Menu(Gtk.ApplicationWindow):
         d.destroy()
 
     # ---- Settings
-    def open_settings(self):
+    def open_settings(self, page="about"):
         self.views.set_visible_child_name("settings")
-        self.settings_stack.set_visible_child_name("wifi")
+        self.settings_stack.set_visible_child_name(page)
         self.refresh_page()
 
     def settings_view(self):
@@ -346,12 +410,11 @@ class Menu(Gtk.ApplicationWindow):
         body.pack_start(self.settings_stack, True, True, 0)
         box.pack_start(body, True, True, 0)
         for name, title, build in (
-            ("wifi", "Wi-Fi", self.page_wifi), ("ethernet", "Ethernet", self.page_ethernet),
-            ("sound", "Sound and camera", self.page_sound), ("display", "Display", self.page_display),
-            ("time", "Date and time", self.page_time), ("keyboard", "Keyboard", self.page_keyboard),
-            ("name", "Device name", self.page_name), ("support", "Remote support", self.page_support),
-            ("licence", "Licence", self.page_licence), ("updates", "Updates", self.page_updates),
-            ("about", "About this device", self.page_about),
+            ("about", "About this device", self.page_about), ("network", "Network", self.page_network),
+            ("time", "Date and time", self.page_time), ("sound", "Sound and camera", self.page_sound),
+            ("display", "Display", self.page_display), ("keyboard", "Keyboard", self.page_keyboard),
+            ("support", "Remote support", self.page_support), ("licence", "Licence", self.page_licence),
+            ("updates", "Updates", self.page_updates),
         ):
             sc = Gtk.ScrolledWindow()
             sc.add(build())
@@ -364,25 +427,144 @@ class Menu(Gtk.ApplicationWindow):
         if fn:
             fn()
 
-    # Wi-Fi
-    def page_wifi(self):
-        p = Page("Wi-Fi", "Pick a network, type its password if it has one, and Connect.")
-        self.wifi_list = p.add(Gtk.ListBox())
-        self.wifi_pw = Gtk.Entry(placeholder_text="password", visibility=False)
-        p.add(row(self.wifi_pw, button("Connect", self.wifi_connect), button("Refresh", self.refresh_wifi)))
-        self.hidden_ssid = Gtk.Entry(placeholder_text="hidden network name")
-        self.hidden_pw = Gtk.Entry(placeholder_text="password", visibility=False)
-        p.add_adv(label("Hidden network"))
-        p.add_adv(row(self.hidden_ssid, self.hidden_pw, button("Connect", self.wifi_hidden)))
-        p.add_adv(row(button("Forget the selected network", self.wifi_forget),
-                      button("All connections…", lambda: self.launch("nm-connection-editor"))))
-        self.refreshers["wifi"] = self.refresh_wifi
+    # About this device: the mark, the name, everything else below
+    def page_about(self):
+        p = Page(None)
+        p.add(row(logo(260, 115), center=True))
+        self.about_name = p.add(label("…", "big", xalign=0.5))
+        self.about = p.add(label("…", selectable=True))
+        self.name_entry = Gtk.Entry(placeholder_text="meeting-room-1")
+        p.add_adv(label("Rename this device: letters, digits and dashes. Its name on Carino's support network stays "
+                        "the one it had when the licence was entered."))
+        p.add_adv(row(self.name_entry, button("Rename", self.set_name)))
+        self.refreshers["about"] = self.refresh_about
         return p
+
+    def refresh_about(self):
+        self.about_name.set_text(GLib.get_host_name())
+
+        def done(res):
+            try:
+                h = json.loads(res[1])
+            except ValueError:
+                return self.about.set_text(res[1])
+            lic = licence()
+            lines = [f"Model: {' '.join(x for x in (h.get('vendor'), h.get('model')) if x) or 'unknown'}",
+                     f"Serial number: {h.get('serial', 'unknown')}",
+                     f"System: {h.get('os', '?')}", f"Image: {h.get('image', '?')}", ""]
+            for nic in h.get("interfaces", []):
+                kind = "Wi-Fi" if nic.get("wireless") else "Ethernet"
+                lines.append(f"{kind} {nic.get('name')}: {', '.join(nic.get('addrs') or []) or 'not connected'}"
+                             f"   MAC {nic.get('mac', '—')}")
+            lines += [f"Gateway: {h.get('gateway', '—')}   DNS: {', '.join(h.get('dns') or []) or '—'}", "",
+                      f"Licence: {lic.get('key', 'none')}" + (f", {lic.get('org')}" if lic.get("org") else ""),
+                      f"Remote support: {dict(carino='Carino Systems', public='RustDesk public servers', custom='own RustDesk server').get(remote_mode(), 'off')}",
+                      f"Support network: {h.get('vpn_ip', 'not connected')}   RustDesk ID: {h.get('rustdesk_id', '—')}"]
+            self.about.set_text("\n".join(lines))
+        in_background(lambda: run("carino-support", "checkin", "--print", root=True), done)
+
+    def set_name(self):
+        name = self.name_entry.get_text().strip().lower()
+        if not name or len(name) > 63 or not all(c.isalnum() or c == "-" for c in name):
+            return self.message("Use letters, digits and dashes only.", error=True)
+        self.after(["hostnamectl", "set-hostname", name], f"This device is now called {name}.", self.refresh_about)
+
+    # Network: one card per interface, with its connection type and settings
+    def page_network(self):
+        p = Page("Network", "Every connection of this device: cable, Wi-Fi and the support network.")
+        self.net_cards = p.add(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12))
+        self.wifi_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.wifi_list = Gtk.ListBox()
+        self.wifi_pw = Gtk.Entry(placeholder_text="password", visibility=False)
+        self.wifi_box.pack_start(label("Wi-Fi networks nearby", "title"), False, False, 0)
+        self.wifi_box.pack_start(self.wifi_list, False, False, 0)
+        self.wifi_box.pack_start(row(self.wifi_pw, button("Connect", self.wifi_connect),
+                                     button("Refresh", self.refresh_wifi)), False, False, 0)
+        p.add(self.wifi_box)
+        self.eth_ip = Gtk.Entry(placeholder_text="192.168.1.50/24")
+        self.eth_gw = Gtk.Entry(placeholder_text="192.168.1.1")
+        self.eth_dns = Gtk.Entry(placeholder_text="192.168.1.1, 1.1.1.1")
+        self.eth_pick = Gtk.ComboBoxText()
+        p.add_adv(label("Fixed address (IPv4) for a cable connection. Ask the network's administrator for these values."))
+        grid = Gtk.Grid(column_spacing=8, row_spacing=6)
+        for i, (t, w) in enumerate((("Connection", self.eth_pick), ("Address/prefix", self.eth_ip),
+                                    ("Gateway", self.eth_gw), ("DNS servers", self.eth_dns))):
+            grid.attach(label(t), 0, i, 1, 1)
+            grid.attach(w, 1, i, 1, 1)
+        p.add_adv(grid)
+        p.add_adv(row(button("Use this fixed address", self.eth_manual), button("Back to automatic", self.eth_auto)))
+        self.hidden_ssid = Gtk.Entry(placeholder_text="hidden Wi-Fi name")
+        self.hidden_pw = Gtk.Entry(placeholder_text="password", visibility=False)
+        p.add_adv(row(label("Hidden Wi-Fi"), self.hidden_ssid, self.hidden_pw, button("Connect", self.wifi_hidden)))
+        p.add_adv(row(button("Forget the selected Wi-Fi", self.wifi_forget),
+                      button("All connections…", lambda: self.launch("nm-connection-editor"))))
+        self.refreshers["network"] = self.refresh_network
+        return p
+
+    def refresh_network(self):
+        def work():
+            ok, out = run("nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device", "status", timeout=10)
+            devs = []
+            for line in out.splitlines() if ok else []:
+                parts = line.replace("\\:", "\0").split(":")
+                if len(parts) < 4 or parts[1] in ("loopback", "wifi-p2p"):
+                    continue
+                dev, typ, state, conn = (x.replace("\0", ":") for x in parts[:4])
+                okd, details = run("nmcli", "-t", "-f", "GENERAL.HWADDR,IP4.ADDRESS,IP4.GATEWAY,IP4.DNS,IP6.ADDRESS",
+                                   "device", "show", dev, timeout=10)
+                info = {}
+                for d in details.splitlines() if okd else []:
+                    k, _, v = d.partition(":")
+                    if v:
+                        info.setdefault(k.split("[")[0], []).append(v.replace("\\:", ":"))
+                method = ""
+                if conn and conn != "--":
+                    okm, m = run("nmcli", "-g", "ipv4.method", "connection", "show", conn, timeout=10)
+                    method = m.strip() if okm else ""
+                devs.append((dev, typ, state, conn, info, method))
+            return ok, out, devs
+
+        def done(res):
+            ok, out, devs = res
+            clear(self.net_cards)
+            self.eth_pick.remove_all()
+            if not ok:
+                self.net_cards.pack_start(label("Can't read the network settings: " + out, "hint"), False, False, 0)
+            for dev, typ, state, conn, info, method in devs:
+                card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+                card.get_style_context().add_class("card")
+                kind = "Carino support network" if dev == "tailscale0" else NM_TYPES.get(typ, typ)
+                connected = state.startswith("connected")
+                card.pack_start(label(f"{kind} · {dev}", "title"), False, False, 0)
+                lines = [f"{'Connected' if connected else state.capitalize()}"
+                         + (f" to {conn}" if conn and conn != "--" and typ == "wifi" else "")
+                         + (f" · {'automatic address' if method == 'auto' else 'fixed address' if method == 'manual' else method}"
+                            if method and dev != "tailscale0" else "")]
+                if info.get("IP4.ADDRESS"):
+                    lines.append("Address " + ", ".join(info["IP4.ADDRESS"]))
+                if info.get("IP4.GATEWAY") and info["IP4.GATEWAY"][0] not in ("", "--"):
+                    lines.append("Gateway " + info["IP4.GATEWAY"][0])
+                if info.get("IP4.DNS"):
+                    lines.append("DNS " + ", ".join(info["IP4.DNS"]))
+                if info.get("GENERAL.HWADDR") and info["GENERAL.HWADDR"][0] not in ("", "--"):
+                    lines.append("MAC " + info["GENERAL.HWADDR"][0])
+                card.pack_start(label("\n".join(lines), selectable=True), False, False, 0)
+                if typ == "ethernet" and conn and conn != "--":
+                    self.eth_pick.append(conn, f"{conn} ({dev})")
+                    if method != "auto":
+                        card.pack_start(row(button("Make it automatic", lambda c=conn: self.eth_auto(c))), False, False, 0)
+                self.net_cards.pack_start(card, False, False, 0)
+            if self.eth_pick.get_model() and len(self.eth_pick.get_model()):
+                self.eth_pick.set_active(0)
+            self.wifi_box.set_visible(any(d[1] == "wifi" for d in devs))
+            self.net_cards.show_all()
+            if any(d[1] == "wifi" for d in devs):
+                self.refresh_wifi()
+        in_background(work, done)
 
     def refresh_wifi(self):
         def done(res):
-            for c in self.wifi_list.get_children():
-                self.wifi_list.remove(c)
+            clear(self.wifi_list)
             ok, out = res
             seen = set()
             for line in out.splitlines() if ok else []:
@@ -398,7 +580,7 @@ class Menu(Gtk.ApplicationWindow):
                 r.add(label(f"{'● ' if inuse == '*' else '   '}{ssid}   {signal_}%{'   (password)' if sec else ''}", wrap=False))
                 self.wifi_list.add(r)
             if not seen:
-                self.wifi_list.add(label("No Wi-Fi networks found (or no Wi-Fi on this device)." if ok else out, "hint"))
+                self.wifi_list.add(label("No Wi-Fi networks found." if ok else out, "hint"))
             self.wifi_list.show_all()
         in_background(lambda: run("nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "device", "wifi", "list",
                                   "--rescan", "auto"), done)
@@ -410,7 +592,7 @@ class Menu(Gtk.ApplicationWindow):
         cmd = ["nmcli", "device", "wifi", "connect", r.ssid]
         if self.wifi_pw.get_text():
             cmd += ["password", self.wifi_pw.get_text()]
-        self.after(cmd, f"Connected to {r.ssid}.", self.refresh_wifi, clear=[self.wifi_pw])
+        self.after(cmd, f"Connected to {r.ssid}.", self.refresh_network, clear_=[self.wifi_pw])
 
     def wifi_hidden(self):
         ssid = self.hidden_ssid.get_text().strip()
@@ -418,72 +600,61 @@ class Menu(Gtk.ApplicationWindow):
             cmd = ["nmcli", "device", "wifi", "connect", ssid, "hidden", "yes"]
             if self.hidden_pw.get_text():
                 cmd += ["password", self.hidden_pw.get_text()]
-            self.after(cmd, f"Connected to {ssid}.", self.refresh_wifi, clear=[self.hidden_pw])
+            self.after(cmd, f"Connected to {ssid}.", self.refresh_network, clear_=[self.hidden_pw])
 
     def wifi_forget(self):
         r = self.wifi_list.get_selected_row()
         if r and hasattr(r, "ssid"):
-            self.after(["nmcli", "connection", "delete", "id", r.ssid], f"Forgot {r.ssid}.", self.refresh_wifi)
+            self.after(["nmcli", "connection", "delete", "id", r.ssid], f"Forgot {r.ssid}.", self.refresh_network)
 
-    # Ethernet
-    def page_ethernet(self):
-        p = Page("Ethernet", "A network cable usually works by itself (automatic).")
-        self.eth_status = p.add(label("…"))
-        p.add(button("Automatic (recommended)", self.eth_auto))
-        self.eth_ip = Gtk.Entry(placeholder_text="192.168.1.50/24")
-        self.eth_gw = Gtk.Entry(placeholder_text="192.168.1.1")
-        self.eth_dns = Gtk.Entry(placeholder_text="192.168.1.1, 1.1.1.1")
-        p.add_adv(label("Fixed address (IPv4). Ask the network's administrator for these values."))
-        grid = Gtk.Grid(column_spacing=8, row_spacing=6)
-        for i, (t, w) in enumerate((("Address/prefix", self.eth_ip), ("Gateway", self.eth_gw), ("DNS servers", self.eth_dns))):
-            grid.attach(label(t), 0, i, 1, 1)
-            grid.attach(w, 1, i, 1, 1)
-        p.add_adv(grid)
-        p.add_adv(row(button("Use this fixed address", self.eth_manual),
-                      button("All connections…", lambda: self.launch("nm-connection-editor"))))
-        self.refreshers["ethernet"] = self.refresh_eth
-        return p
-
-    def eth_connection(self):
-        for args in (("connection", "show", "--active"), ("connection", "show")):
-            ok, out = run("nmcli", "-t", "-f", "NAME,TYPE,DEVICE", *args, timeout=10)
-            for line in out.splitlines() if ok else []:
-                parts = line.rsplit(":", 2)
-                if len(parts) == 3 and parts[1] == "802-3-ethernet":
-                    return parts[0], parts[2]
-        return None, None
-
-    def refresh_eth(self):
-        def work():
-            name, dev = self.eth_connection()
-            if not name:
-                return "No Ethernet connection. Plug in a network cable."
-            ok, out = run("nmcli", "-t", "-f", "IP4.ADDRESS,IP4.GATEWAY,IP4.DNS,ipv4.method", "connection", "show", name, timeout=10)
-            info = {}
-            for line in out.splitlines():
-                k, _, v = line.partition(":")
-                info.setdefault(k.split("[")[0], []).append(v)
-            method = (info.get("ipv4.method") or ["?"])[0]
-            return (f"{name} ({dev or 'not plugged in'}): {'automatic' if method == 'auto' else 'fixed address'}\n"
-                    f"Address {', '.join(info.get('IP4.ADDRESS', [])) or '—'} · gateway "
-                    f"{(info.get('IP4.GATEWAY') or ['—'])[0] or '—'} · DNS {', '.join(info.get('IP4.DNS', [])) or '—'}")
-        in_background(work, self.eth_status.set_text)
-
-    def eth_auto(self):
-        name, _ = self.eth_connection()
-        if not name:
-            return self.message("No Ethernet connection to change.", error=True)
+    def eth_auto(self, conn=None):
+        conn = conn or self.eth_pick.get_active_id()
+        if not conn:
+            return self.message("No cable connection to change.", error=True)
         self.after(["sh", "-c", 'nmcli connection modify "$1" ipv4.method auto ipv4.addresses "" ipv4.gateway "" '
-                    'ipv4.dns "" && nmcli connection up "$1"', "-", name], "Ethernet is automatic again.", self.refresh_eth)
+                    'ipv4.dns "" && nmcli connection up "$1"', "-", conn], "The cable connection is automatic again.",
+                   self.refresh_network)
 
     def eth_manual(self):
-        name, _ = self.eth_connection()
+        conn = self.eth_pick.get_active_id()
         ip, gw = self.eth_ip.get_text().strip(), self.eth_gw.get_text().strip()
         dns = self.eth_dns.get_text().replace(" ", "")
-        if not name or "/" not in ip:
-            return self.message("Write the address with its prefix, like 192.168.1.50/24.", error=True)
+        if not conn or "/" not in ip:
+            return self.message("Pick the connection and write the address with its prefix, like 192.168.1.50/24.",
+                                error=True)
         self.after(["sh", "-c", 'nmcli connection modify "$1" ipv4.method manual ipv4.addresses "$2" ipv4.gateway "$3" '
-                    'ipv4.dns "$4" && nmcli connection up "$1"', "-", name, ip, gw, dns], "Fixed address set.", self.refresh_eth)
+                    'ipv4.dns "$4" && nmcli connection up "$1"', "-", conn, ip, gw, dns], "Fixed address set.",
+                   self.refresh_network)
+
+    # Date and time
+    def page_time(self):
+        p = Page("Date and time")
+        self.time_status = p.add(label("…"))
+        self.tz = Gtk.ComboBoxText.new_with_entry()
+        ok, out = run("timedatectl", "list-timezones", timeout=10)
+        for z in out.splitlines() if ok else []:
+            self.tz.append_text(z)
+        p.add(row(label("Time zone"), self.tz, button("Set", self.set_tz)))
+        self.ntp = Gtk.Switch()
+        self.ntp.connect("state-set", lambda _s, v: spawn("timedatectl", "set-ntp", "true" if v else "false") or False)
+        p.add_adv(row(self.ntp, label("Set the time from the internet automatically")))
+        self.refreshers["time"] = self.refresh_time
+        return p
+
+    def refresh_time(self):
+        def done(res):
+            info = dict(line.split("=", 1) for line in res[1].splitlines() if "=" in line) if res[0] else {}
+            self.time_status.set_text(f"{GLib.DateTime.new_now_local().format('%A %d %B %Y, %H:%M')} · "
+                                      f"{info.get('Timezone', '?')}")
+            if info.get("Timezone"):
+                self.tz.get_child().set_text(info["Timezone"])
+            self.ntp.set_state(info.get("NTP") == "yes")
+        in_background(lambda: run("timedatectl", "show", timeout=10), done)
+
+    def set_tz(self):
+        z = (self.tz.get_active_text() or "").strip()
+        if z:
+            self.after(["timedatectl", "set-timezone", z], f"Time zone: {z}.", self.refresh_time)
 
     # Sound and camera
     def page_sound(self):
@@ -529,36 +700,6 @@ class Menu(Gtk.ApplicationWindow):
                 cmd += ["--output", o, "--auto", "--same-as", outs[0]]
             spawn(*cmd)
 
-    # Date and time
-    def page_time(self):
-        p = Page("Date and time")
-        self.time_status = p.add(label("…"))
-        self.tz = Gtk.ComboBoxText.new_with_entry()
-        ok, out = run("timedatectl", "list-timezones", timeout=10)
-        for z in out.splitlines() if ok else []:
-            self.tz.append_text(z)
-        p.add(row(label("Time zone"), self.tz, button("Set", self.set_tz)))
-        self.ntp = Gtk.Switch()
-        self.ntp.connect("state-set", lambda _s, v: spawn("timedatectl", "set-ntp", "true" if v else "false") or False)
-        p.add_adv(row(self.ntp, label("Set the time from the internet automatically")))
-        self.refreshers["time"] = self.refresh_time
-        return p
-
-    def refresh_time(self):
-        def done(res):
-            info = dict(line.split("=", 1) for line in res[1].splitlines() if "=" in line) if res[0] else {}
-            self.time_status.set_text(f"{GLib.DateTime.new_now_local().format('%A %d %B %Y, %H:%M')} · "
-                                      f"{info.get('Timezone', '?')}")
-            if info.get("Timezone"):
-                self.tz.get_child().set_text(info["Timezone"])
-            self.ntp.set_state(info.get("NTP") == "yes")
-        in_background(lambda: run("timedatectl", "show", timeout=10), done)
-
-    def set_tz(self):
-        z = (self.tz.get_active_text() or "").strip()
-        if z:
-            self.after(["timedatectl", "set-timezone", z], f"Time zone: {z}.", self.refresh_time)
-
     # Keyboard
     def page_keyboard(self):
         p = Page("Keyboard", "The layout of the keyboard plugged into this device.")
@@ -574,68 +715,91 @@ class Menu(Gtk.ApplicationWindow):
     def set_kb(self, code=None):
         code = code or self.kb.get_active_id()
         if code and code.replace("-", "").replace("_", "").isalnum():
-            spawn("setxkbmap", code)  # now, in this session
-            self.after(["localectl", "set-x11-keymap", code], f"Keyboard layout: {code}.")  # and from now on
+            spawn("setxkbmap", code)
+            self.after(["localectl", "set-x11-keymap", code], f"Keyboard layout: {code}.")
 
-    # Device name
-    def page_name(self):
-        p = Page("Device name", "How this device is called on the network.")
-        self.name_status = p.add(label("…"))
-        self.name_entry = Gtk.Entry(placeholder_text="meeting-room-1")
-        p.add(row(self.name_entry, button("Rename", self.set_name)))
-        p.add(label("Letters, digits and dashes. Its name on Carino's support VPN stays the one it had when the "
-                    "licence was entered.", "hint"))
-        self.refreshers["name"] = lambda: self.name_status.set_text(f"Now: {GLib.get_host_name()}")
-        return p
-
-    def set_name(self):
-        name = self.name_entry.get_text().strip().lower()
-        if not name or len(name) > 63 or not all(c.isalnum() or c == "-" for c in name):
-            return self.message("Use letters, digits and dashes only.", error=True)
-        self.after(["hostnamectl", "set-hostname", name], f"This device is now called {name}.",
-                   lambda: self.name_status.set_text(f"Now: {name}"))
-
-    # Remote support
+    # Remote support: off until a licence; every change that lets someone in is agreed to first
     def page_support(self):
-        p = Page("Remote support", "Who may connect to this screen. Changes apply at once.")
+        p = Page("Remote support")
         self.support_status = p.add(label("…"))
+        self.support_nolic = p.add(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8))
+        self.support_nolic.pack_start(label("Remote support is off. It becomes available once a licence is entered.",
+                                            "hint"), False, False, 0)
+        self.support_nolic.pack_start(row(button("Enter a licence", lambda: self.open_settings("licence"))), False, False, 0)
+        self.support_opts = p.add(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10))
         self.mode_buttons, group = {}, None
-        for mode, text in (("carino", "Carino Systems supports this device"),
-                           ("public", "No Carino: RustDesk with its public servers"),
-                           ("none", "No remote support at all")):
+        for mode, text in (("none", "Off: nobody can connect to this device"),
+                           ("carino", "Carino Systems supports this device"),
+                           ("public", "Without Carino: RustDesk with its public servers")):
             rb = Gtk.RadioButton.new_with_label_from_widget(group, text)
             group = group or rb
-            self.mode_buttons[mode] = p.add(rb)
-        p.add(button("Apply", self.apply_support))
-        p.add(label("RustDesk asks the person at the screen to accept, unless an unattended password was set in "
-                    "RustDesk's own settings.", "hint"))
-        self.mode_buttons["custom"] = p.add_adv(Gtk.RadioButton.new_with_label_from_widget(
-            group, "No Carino: RustDesk with our own server"))
+            self.mode_buttons[mode] = rb
+            self.support_opts.pack_start(rb, False, False, 0)
+        self.support_opts.pack_start(row(button("Apply", self.apply_support)), False, False, 0)
+        self.monitoring = Gtk.Switch()
+        self.monitoring_row = row(self.monitoring, label("Monitoring: send this device's details to Carino once a day"))
+        self.support_opts.pack_start(self.monitoring_row, False, False, 0)
+        self.monitoring_handler = self.monitoring.connect("state-set", self.set_monitoring)
+        self.support_opts.pack_start(label("RustDesk asks the person at the screen to accept each connection, unless "
+                                           "an unattended password was set in RustDesk's own settings.", "hint"),
+                                     False, False, 0)
+        self.mode_buttons["custom"] = Gtk.RadioButton.new_with_label_from_widget(group, "Without Carino: our own RustDesk server")
         self.custom_host = Gtk.Entry(placeholder_text="rustdesk.example.com")
         self.custom_key = Gtk.Entry(placeholder_text="server public key (id_ed25519.pub)", width_chars=46)
-        p.add_adv(row(label("Server"), self.custom_host))
-        p.add_adv(row(label("Key"), self.custom_key))
-        p.add_adv(button("Apply our own server", self.apply_support))
+        self.support_adv = [p.add_adv(self.mode_buttons["custom"]), p.add_adv(row(label("Server"), self.custom_host)),
+                            p.add_adv(row(label("Key"), self.custom_key)),
+                            p.add_adv(button("Apply our own server", self.apply_support))]
         self.refreshers["support"] = self.refresh_support
         return p
 
     def refresh_support(self):
-        def done(res):
-            self.support_status.set_text(res[1])
-            m = kv("/var/lib/carino-support/mode")
-            self.custom_host.set_text(m.get("rustdesk_host", ""))
-            self.custom_key.set_text(m.get("rustdesk_key", ""))
-            b = self.mode_buttons.get(m.get("mode", "carino"))
-            if b:
-                b.set_active(True)
-        in_background(lambda: run("carino-support", "status"), done)
+        lic = licence()
+        has = bool(lic.get("key"))
+        self.support_nolic.set_visible(not has)
+        self.support_opts.set_visible(has)
+        for w in self.support_adv:
+            w.set_sensitive(has)
+        self.mode_buttons["carino"].set_sensitive(lic.get("type") == "online")
+        self.monitoring_row.set_visible(lic.get("type") == "online")
+        m = kv(f"{STATE}/mode")
+        self.custom_host.set_text(m.get("rustdesk_host", ""))
+        self.custom_key.set_text(m.get("rustdesk_key", ""))
+        self.mode_buttons.get(m.get("mode", "none"), self.mode_buttons["none"]).set_active(True)
+        with self.monitoring.handler_block(self.monitoring_handler):
+            self.monitoring.set_state(m.get("monitoring") == "on")
+        in_background(lambda: run("carino-support", "status"), lambda r: self.support_status.set_text(r[1]))
 
     def apply_support(self):
         mode = next(m for m, b in self.mode_buttons.items() if b.get_active())
         args = ["carino-support", "remote", mode]
         if mode == "custom":
             args += [self.custom_host.get_text().strip(), self.custom_key.get_text().strip()]
+        texts = {"carino": ("Let Carino Systems connect to this device?",
+                            "Carino will be able to connect to help: through RustDesk, which asks the person at the "
+                            "screen to accept, and over SSH on Carino's private support network. You can turn it off "
+                            "here at any time."),
+                 "public": ("Allow remote control through RustDesk?",
+                            "Anyone you give this device's RustDesk ID and password to will be able to see and control "
+                            "its screen. Carino can't connect."),
+                 "custom": ("Allow remote control through your RustDesk server?",
+                            "Anyone your RustDesk server lets in, with this device's ID and password, will be able to see "
+                            "and control its screen. Carino can't connect.")}
+        if mode in texts:
+            if not self.agree(*texts[mode]):
+                return self.refresh_support()
+            args.append("--yes")
         self.after(args, "Remote support changed.", self.refresh_support, root=True)
+
+    def set_monitoring(self, _switch, on):
+        if on and not self.agree("Turn on monitoring?",
+                                 "Once a day this device will send Carino its details: name, make, model, serial number, "
+                                 "system version, network addresses and RustDesk ID. Never passwords, files or anything "
+                                 "typed."):
+            self.refresh_support()
+            return True
+        args = ["carino-support", "monitoring", "on" if on else "off"] + (["--yes"] if on else [])
+        self.after(args, "Monitoring is on." if on else "Monitoring is off.", self.refresh_support, root=True)
+        return False
 
     # Licence
     def page_licence(self):
@@ -644,12 +808,9 @@ class Menu(Gtk.ApplicationWindow):
         self.licence_status = p.add(label("…"))
         self.key_entry = Gtk.Entry(placeholder_text="CARI-XXXX-XXXX-XXXX-XXXX", width_chars=30)
         p.add(row(self.key_entry, button("Activate", self.activate)))
-        p.add(label("Activating sets up everything: Carino's support connection, remote help and monitoring.", "hint"))
-        p.add(row(*(button(t, lambda u=self.links.get(k): self.open_url(u)) for k, t in
-                    (("LINK_LICENCE", "About licences"), ("LINK_SHOP", "Buy or renew"),
-                     ("LINK_CONTACT", "Contact Carino")) if self.links.get(k))))
+        p.add(row(*self.link_buttons()))
         p.add_adv(label("CISO- keys are for isolated organizations: checked on this device, nothing connects."))
-        p.add_adv(row(button("Send this device's data to Carino now", self.checkin_now),
+        p.add_adv(row(button("Send this device's details to Carino now", self.checkin_now),
                       button("Show what is sent", self.show_sent)))
         p.add_adv(label(
             "This device runs Carino Images, a modified version of Fedora Linux made by Carino Systems. It is not "
@@ -661,16 +822,28 @@ class Menu(Gtk.ApplicationWindow):
 
     def refresh_licence(self):
         def done(res):
-            keep = [ln.strip() for ln in res[1].splitlines() if not ln.startswith(("Remote support", "Support VPN"))]
+            keep = [ln.strip() for ln in res[1].splitlines()
+                    if not ln.startswith(("Remote support", "Support VPN", "Monitoring"))]
             self.licence_status.set_text("\n".join(ln.replace("Licence:", "").strip() for ln in keep))
         in_background(lambda: run("carino-support", "status"), done)
 
     def activate(self):
         key = self.key_entry.get_text().strip()
-        if key:
-            self.licence_status.set_text("Activating… this takes up to a minute.")
-            self.after(["carino-support", "activate", key], "Activated. Carino support and monitoring are on.",
-                       self.refresh_licence, clear=[self.key_entry], root=True, timeout=180)
+        if not key:
+            return
+        isolated = key.upper().replace(" ", "").startswith("CISO")
+        if not isolated and not self.agree(
+                "Activate Carino support and monitoring?",
+                "• Carino Systems will be able to connect to help: through RustDesk, which asks the person at the "
+                "screen to accept, and over SSH on Carino's private support network.\n"
+                "• Once a day this device will send Carino its details: name, make, model, serial number, system "
+                "version, network addresses and RustDesk ID. Never passwords, files or anything typed.\n\n"
+                "Both can be turned off at any time in Settings › Remote support."):
+            return
+        self.licence_status.set_text("Activating… this takes up to a minute.")
+        self.after(["carino-support", "activate", key, "--yes"],
+                   "Licence saved." if isolated else "Activated. Carino support and monitoring are on.",
+                   self.refresh_licence, clear_=[self.key_entry], root=True, timeout=180)
 
     def checkin_now(self):
         self.after(["carino-support", "checkin"], "Sent.", self.refresh_licence, root=True)
@@ -703,30 +876,6 @@ class Menu(Gtk.ApplicationWindow):
         self.update_status.set_text("Checking… this can take several minutes.")
         in_background(lambda: run("carino-update", "now", root=True, timeout=3600),
                       lambda r: self.update_status.set_text(r[1]))
-
-    # About
-    def page_about(self):
-        p = Page("About this device")
-        self.about = p.add(label("…"))
-        self.refreshers["about"] = self.refresh_about
-        return p
-
-    def refresh_about(self):
-        def done(res):
-            try:
-                h = json.loads(res[1])
-            except ValueError:
-                return self.about.set_text(res[1])
-            lines = [f"Name: {h.get('host', '?')}",
-                     f"Model: {' '.join(x for x in (h.get('vendor'), h.get('model')) if x) or '?'}",
-                     f"Serial number: {h.get('serial', '?')}", f"System: {h.get('os', '?')}",
-                     f"Image: {h.get('image', '?')}"]
-            for nic in h.get("interfaces", []):
-                lines.append(f"{nic.get('name')}: {', '.join(nic.get('addrs') or []) or 'no address'} {nic.get('mac', '')}")
-            lines += [f"Gateway: {h.get('gateway', '—')} · DNS: {', '.join(h.get('dns') or []) or '—'}",
-                      f"Support VPN: {h.get('vpn_ip', 'not connected')}", f"RustDesk ID: {h.get('rustdesk_id', '—')}"]
-            self.about.set_text("\n".join(lines))
-        in_background(lambda: run("carino-support", "checkin", "--print", root=True), done)
 
 
 # ------------------------------------------------------------------ one menu per session

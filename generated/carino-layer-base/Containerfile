@@ -17,7 +17,7 @@ COPY ./ /
 RUN chmod 0440 /etc/sudoers.d/*
 
 # Services (enable)
-RUN systemctl enable carino-update.timer carino-checkin.timer initial-setup.service
+RUN systemctl enable carino-update.timer carino-checkin.timer carino-support-init.service initial-setup.service
 
 # Services (mask)
 RUN systemctl mask bootc-fetch-apply-updates.timer

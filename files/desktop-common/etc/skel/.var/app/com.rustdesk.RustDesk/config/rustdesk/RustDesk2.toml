@@ -1,8 +1,1 @@
-rendezvous_server = 'rus.carino.systems:21116'
-nat_type = 1
-serial = 0
-
 [options]
-custom-rendezvous-server = 'rus.carino.systems'
-relay-server = 'rus.carino.systems'
-key = 'd6f8L09R2PkOX5dVNTAgrihEqenxBWXBAWQ4TBUp9Zg='
