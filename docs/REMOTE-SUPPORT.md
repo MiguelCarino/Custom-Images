@@ -87,7 +87,7 @@ sudo install -m 644 ~/.config/carino-support/rustdesk-server/id_ed25519.pub /var
 | `files/base/usr/share/carino-support/` | base: CA public key, principals, `support.conf` |
 | `files/base/etc/ssh/sshd_config.d/30-carino-support.conf` | base: SSH rules above |
 | `files/base/etc/sudoers.d/carino-support` | base: passwordless sudo for the support account |
-| `files/base/usr/lib/sysusers.d/carino-support.conf` | base: the account (password locked) |
+| `files/base/usr/lib/sysusers.d/carino-support.conf`, `files/base/usr/lib/tmpfiles.d/carino-support.conf` | base: the account (password locked) and its home |
 | `files/base/usr/lib/systemd/system/tailscaled.service.d/` | base: no log upload |
 | `files/desktop-common/etc/skel/.var/app/com.rustdesk.RustDesk/` | desktop-common: RustDesk preset for new accounts |
 | `files/de/kiosk/usr/lib/tmpfiles.d/carino-kiosk.conf` | kiosk (meeting image): the same preset for the `kiosk` account |
