@@ -28,19 +28,26 @@ Fedora's trademark guidelines (docs.fedoraproject.org/en-US/legal/trademarks/, r
 
 Chosen (2026-11-23): Carino's marks only, no Fedora Remix badge.
 
-## Still to do before selling
+## Fedora's name and logos are replaced
 
-The guidelines ask a remix that's distributed to:
+The guidelines ask a remix that's distributed to remove `fedora-logos`, `fedora-release` and
+`fedora-release-notes`, or replace them with packages of its own without Fedora's marks.
+`carino-release` (base layer, build time) does that:
 
-1. **Remove `fedora-logos`, `fedora-release` and `fedora-release-notes`**, or replace them with
-   packages of your own without Fedora's marks. `fedora-logos` isn't in these images, but
-   `fedora-release-common` is, and it sets `/usr/lib/os-release` (`NAME="Fedora Linux"`). Replacing it
-   is not done yet: `bootc-image-builder` picks its build recipe from `ID`/`VERSION_ID` in
-   os-release, so the replacement must keep those working. Test an ISO build when doing it.
-2. **Show a notice** that the software isn't provided or supported by the Fedora Project and that
-   official Fedora is at https://fedoraproject.org/. Done in the kiosk menu's Licence page; still
-   needed on the website and in the paperwork that comes with a machine, and on images without the
-   kiosk menu.
+- swaps `fedora-release` for Fedora's own unbranded `generic-release`, and `fedora-logos` for
+  `generic-logos`. They provide what other packages need (`system-release(45)` for dnf, the dist
+  macros, `system-logos` for Plymouth), so updates and dnf work as before;
+- writes `/usr/lib/os-release` as **Carino Images 45** (`ID=carino`, `ID_LIKE=fedora`,
+  `VERSION_ID=45`). `bootc-image-builder` falls back to `ID_LIKE` when it doesn't know `ID`, so
+  ISOs still build from Fedora 45's recipe. Boot entries, the login console and `hostnamectl`
+  show the new name.
+
+Still needed outside the images: the "not provided or supported by the Fedora Project, official
+Fedora at https://fedoraproject.org/" notice on the website and in the paperwork that comes with
+a machine. Images without the kiosk menu show it nowhere yet.
+
+The installer on an ISO is Fedora's own Anaconda, built by `bootc-image-builder` from Fedora's
+packages, so it may still name Fedora while installing. That is unmodified Fedora software.
 
 This is a reading of the guidelines, not legal advice. For anything unclear, the Fedora Council
 answers trademark questions (legal@lists.fedoraproject.org).

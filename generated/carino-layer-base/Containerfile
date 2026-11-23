@@ -31,6 +31,10 @@ COPY usr/libexec/carino-repos-compat /tmp/post.sh
 RUN chmod +x /tmp/post.sh && /tmp/post.sh && rm -f /tmp/post.sh
 
 # Post script
+COPY usr/libexec/carino-release /tmp/post.sh
+RUN chmod +x /tmp/post.sh && /tmp/post.sh && rm -f /tmp/post.sh
+
+# Post script
 COPY usr/libexec/carino-boot-splash /tmp/post.sh
 RUN chmod +x /tmp/post.sh && /tmp/post.sh && rm -f /tmp/post.sh
 

@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# carino-release — build-time POST_SCRIPT of the base layer (docs/BRANDING.md).
+#
+# Fedora's trademark guidelines ask a modified Fedora that is distributed to remove
+# fedora-release and fedora-logos (and fedora-release-notes), or replace them with
+# packages without Fedora's marks. Fedora ships exactly that for remixes:
+# generic-release and generic-logos. They provide what other packages need
+# (system-release(45) for dnf's $releasever, the dist macros, system-logos for
+# Plymouth), so the swap changes the name, not how the system works.
+#
+# generic-release's own os-release is a joke placeholder ("Generic", zombo.com), so
+# /usr/lib/os-release is then written with Carino's identity. It keeps
+# VERSION_ID (the Fedora release) and says ID_LIKE=fedora: bootc-image-builder
+# finds its Fedora build recipe through ID_LIKE when ID is not one it knows
+# (osbuild/images NewDistroYAMLFrom), and other tools read ID_LIKE the same way.
+#
+# rpm -V generic-release-common reports os-release as changed; that is expected.
+# Runs before carino-boot-splash, so the initramfs it builds carries this name.
+set -euo pipefail
+
+# shellcheck source=/dev/null
+version=$(. /usr/lib/os-release && echo "$VERSION_ID")
+
+dnf -y swap --allowerasing fedora-release generic-release
+if rpm -q fedora-logos >/dev/null 2>&1; then
+  dnf -y swap --allowerasing fedora-logos generic-logos
+else
+  dnf -y install generic-logos
+fi
+mapfile -t left < <(rpm -qa --qf '%{NAME}\n' 'fedora-release*')
+(( ${#left[@]} == 0 )) || dnf -y remove "${left[@]}"
+dnf clean all
+
+cat > /usr/lib/os-release <<OSR
+NAME="Carino Images"
+VERSION="$version"
+ID=carino
+ID_LIKE=fedora
+VERSION_ID=$version
+PRETTY_NAME="Carino Images $version"
+ANSI_COLOR="0;38;2;234;179;8"
+LOGO=carino
+DEFAULT_HOSTNAME="carino"
+HOME_URL="https://images.carino.systems/"
+SUPPORT_URL="https://carino.systems/"
+OSR
+ln -sf ../usr/lib/os-release /etc/os-release
+
+# Nothing from Fedora's identity may be left behind.
+if rpm -qa | grep -E '^fedora-(release|logos)'; then
+  echo "carino-release: Fedora release or logo packages still installed" >&2
+  exit 1
+fi
