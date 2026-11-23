@@ -41,6 +41,22 @@ if [[ -r /etc/locale.conf ]]; then
   . /etc/locale.conf
   set +a
 fi
+# lightdm may hand over a LANGUAGE (the translation list) that would win over LANG: make it match.
+if [[ -n ${LANG:-} ]]; then
+  export LANGUAGE="${LANG%%.*}:${LANG%%_*}"
+fi
+# Services started on demand (portals, sound, notifications) take the language from the user's
+# systemd and D-Bus, not from this script: tell them, and restart the portals that already run.
+lang_vars=()
+for v in LANG LANGUAGE LC_CTYPE LC_NUMERIC LC_TIME LC_COLLATE LC_MONETARY LC_MESSAGES LC_PAPER \
+         LC_NAME LC_ADDRESS LC_TELEPHONE LC_MEASUREMENT LC_IDENTIFICATION; do
+  [[ -n ${!v:-} ]] && lang_vars+=("$v")
+done
+if (( ${#lang_vars[@]} )); then
+  dbus-update-activation-environment --systemd "${lang_vars[@]}" 2>/dev/null ||
+    systemctl --user import-environment "${lang_vars[@]}" 2>/dev/null
+  systemctl --user try-restart xdg-desktop-portal.service xdg-desktop-portal-gtk.service 2>/dev/null
+fi
 
 # A kiosk screen must not blank or power down by itself.
 xset s off -dpms s noblank 2>/dev/null
@@ -51,12 +67,33 @@ screen_size="$(xrandr --current 2>/dev/null | head -1)"
 wm_pid=""
 notice_pid=""
 
+# Sound. Now and then PipeWire starts before the sound card is ready (Intel's SOF firmware loads a
+# few seconds into boot) or before this session may use it, and it offers only its "Dummy Output":
+# no speaker, no microphone. For the first minutes, if the machine has a sound card but PipeWire shows
+# none, restart PipeWire (at most twice). Logged, so Settings › Logs › Apps and screen shows it.
+sound_ok=0 sound_restarts=0 sound_since=$SECONDS
+check_sound() {
+  (( sound_ok || SECONDS - sound_since > 180 )) && return
+  if pactl list short sinks 2>/dev/null | grep -qv 'auto_null'; then
+    sound_ok=1
+    return
+  fi
+  grep -q '\]:' /proc/asound/cards 2>/dev/null || return   # no sound card at all: nothing to wait for
+  if (( SECONDS - sound_since > 20 * (sound_restarts + 1) && sound_restarts < 2 )); then
+    sound_restarts=$(( sound_restarts + 1 ))
+    logger -t carino-kiosk "no speakers in PipeWire although the machine has a sound card: restarting it ($sound_restarts)"
+    systemctl --user restart wireplumber.service pipewire.service pipewire-pulse.service 2>/dev/null
+  fi
+}
+
 while :; do
   if [[ -z "$wm_pid" ]] || ! kill -0 "$wm_pid" 2>/dev/null; then
     openbox --config-file "$RC" &
     wm_pid=$!
     sleep 1 # let it take over the screen before anything opens a window
   fi
+
+  check_sound
 
   # A screen plugged in, turned or resized: draw the wallpaper again for its shape.
   size="$(xrandr --current 2>/dev/null | head -1)"

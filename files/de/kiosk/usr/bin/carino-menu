@@ -15,10 +15,13 @@ entering one and continuing without one. Turning any of it on asks the person to
 Root-only changes go through `sudo -n carino-support` / `sudo -n carino-update` (allowed for
 the kiosk account in /etc/sudoers.d/carino-kiosk); networks, power, the device name, time and
 language and keyboard through polkit (50-carino-kiosk.rules). Everything else runs as the kiosk user.
+
+Translated from /usr/share/carino-kiosk/i18n/<lang>.json by LANG (see "translation" below).
 """
 import glob
 import json
 import os
+import re
 import shutil
 import shlex
 import signal
@@ -106,7 +109,106 @@ scale trough { background: #3a3220; }
 scale highlight { background: #eab308; }
 switch { background: #3a3220; }
 switch:checked { background: #eab308; }
+menu, .menu, .context-menu, combobox window, combobox window menu {
+    background: #1d1910; color: #f2eee3; border: 1px solid #5a4d2e; }
+menuitem { padding: 6px 12px; }
+menuitem label, menu label, combobox window label { color: #f2eee3; }
+menuitem:hover { background: #eab308; }
+menuitem:hover label, menuitem:hover cellview { color: #14110a; }
+menuitem cellview { color: #f2eee3; }
+menu arrow { color: #eab308; background: #1d1910; }
+spinbutton, spinbutton entry { background: #241f14; color: #f2eee3; }
+tooltip, tooltip * { background: #241f14; color: #f2eee3; }
 """
+
+
+# ------------------------------------------------------------------ translation
+# The menu is written in English; /usr/share/carino-kiosk/i18n/<lang>.json holds the other languages,
+# chosen by LANG (es_MX.UTF-8 tries es_MX.json, then es.json). Keys are the English text; a key with
+# {} matches text with something in its place (a name, a number) and that part is translated too when
+# it is known. Text is translated line by line and around " · ". What isn't in the catalog stays in
+# English. Widgets made here get their text through _() by themselves (install_translation below).
+I18N_DIR = "/usr/share/carino-kiosk/i18n"
+
+
+def load_catalog():
+    lang = (os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or "").split(".")[0]
+    for name in (lang, lang.split("_")[0]):
+        if not name or name in ("C", "POSIX", "en"):
+            continue
+        try:
+            with open(os.path.join(I18N_DIR, name + ".json"), encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            continue
+    return {}
+
+
+CATALOG = load_catalog()
+PATTERNS = [(re.compile("^" + re.escape(k).replace(r"\{\}", "(.+?)") + "$", re.S), v)
+            for k, v in CATALOG.items() if "{}" in k]
+
+
+def _(text, depth=0):
+    if not CATALOG or not isinstance(text, str) or not text.strip() or depth > 3:
+        return text
+    if "\n" in text:
+        return "\n".join(_(line, depth) for line in text.split("\n"))
+    if text in CATALOG:
+        return CATALOG[text]
+    if " · " in text:
+        return " · ".join(_(part, depth) for part in text.split(" · "))
+    for rx, out in PATTERNS:
+        m = rx.match(text)
+        if m:
+            groups = iter(m.groups())
+            return re.sub(r"\{\}", lambda _m: _(next(groups, ""), depth + 1), out)
+    return text
+
+
+def install_translation():
+    """Pass the text of every widget this program makes through _()."""
+    if not CATALOG:
+        return
+
+    def wrap_init(cls, *keys):
+        orig = cls.__init__
+
+        def init(self, *a, **kw):
+            for k in keys:
+                if k in kw:
+                    kw[k] = _(kw[k])
+            orig(self, *a, **kw)
+        cls.__init__ = init
+
+    def wrap(cls, meth, *idx):
+        orig = getattr(cls, meth)
+
+        def call(self, *a):
+            a = list(a)
+            for i in idx:
+                if i < len(a):
+                    a[i] = _(a[i])
+            return orig(self, *a)
+        setattr(cls, meth, call)
+
+    wrap_init(Gtk.Label, "label")
+    wrap_init(Gtk.Button, "label")
+    wrap_init(Gtk.CheckButton, "label")
+    wrap_init(Gtk.RadioButton, "label")
+    wrap_init(Gtk.Entry, "placeholder_text")
+    wrap_init(Gtk.MessageDialog, "text")
+    wrap(Gtk.Label, "set_text", 0)
+    wrap(Gtk.Label, "set_label", 0)
+    wrap(Gtk.Button, "set_label", 0)
+    wrap(Gtk.ComboBoxText, "append", 1)
+    wrap(Gtk.Stack, "add_titled", 2)
+    wrap(Gtk.MessageDialog, "format_secondary_text", 0)
+    orig_add = Gtk.Dialog.add_buttons
+
+    def add_buttons(self, *a):
+        return orig_add(self, *(_(x) if isinstance(x, str) else x for x in a))
+    Gtk.Dialog.add_buttons = add_buttons
 
 
 # ------------------------------------------------------------------ helpers
@@ -407,6 +509,8 @@ def audio_devices(kind):
     for d in items:
         if kind == "source" and (d.get("monitor_of_sink") not in (None, "n/a") or d.get("name", "").endswith(".monitor")):
             continue  # a speaker's echo, not a microphone
+        if d.get("name") in ("auto_null", "auto_null.monitor"):
+            continue  # PipeWire's "Dummy Output": what it shows when it has no real device
         vol = 0
         for ch in (d.get("volume") or {}).values():
             try:
@@ -477,8 +581,21 @@ class SoundControls(Gtk.Grid):
             self.attach(combo, 1, i, 1, 1)
             self.attach(scale, 2, i, 1, 1)
             self.parts[kind] = (combo, scale, ch, sh)
-        self.none = label("No speakers or microphones found.", "hint")
+        self.none = row(label("No speakers or microphones found.", "hint"),
+                        button("Restart sound", self.restart_sound))
+        self.none.set_no_show_all(True)
+        for w in self.none.get_children():
+            w.show()
         self.attach(self.none, 0, 2, 3, 1)
+
+    def restart_sound(self):
+        """PipeWire sometimes starts before the sound card is ready and then shows nothing."""
+        for lab in self.none.get_children()[:1]:
+            lab.set_text("Restarting sound…")
+        in_background(lambda: (run("systemctl", "--user", "restart", "wireplumber.service", "pipewire.service",
+                                   "pipewire-pulse.service", timeout=20), time.sleep(3)),
+                      lambda _r: (self.none.get_children()[0].set_text("No speakers or microphones found."),
+                                  self.refresh()))
 
     def pick(self, kind, name):
         if name:
@@ -1143,7 +1260,7 @@ class Menu(Gtk.ApplicationWindow):
             self.lang.append(code, name)
         p.add(row(self.lang, button("Use this language", self.set_language)))
         self.lang_kb = p.add(Gtk.CheckButton(label="Also use its keyboard layout", active=True))
-        p.add(label("The apps change after you log out. This menu stays in English for now.", "hint"))
+        p.add(label("The apps and this menu change after you log out.", "hint"))
         self.lang_other = Gtk.Entry(placeholder_text="locale, like ja_JP or nl_NL")
         p.add_adv(row(label("Other language"), self.lang_other,
                       button("Use", lambda: self.set_language(self.lang_other.get_text().strip()))))
@@ -1226,8 +1343,9 @@ class Menu(Gtk.ApplicationWindow):
         self.monitoring_row = row(self.monitoring, label("Monitoring: send this device's details to Carino once a day"))
         self.support_opts.pack_start(self.monitoring_row, False, False, 0)
         self.monitoring_handler = self.monitoring.connect("state-set", self.set_monitoring)
-        self.support_opts.pack_start(label("RustDesk asks the person at the screen to accept each connection, unless "
-                                           "an unattended password was set in RustDesk's own settings.", "hint"),
+        self.support_opts.pack_start(label("RustDesk lets Carino in with this device's own password; anyone else needs the "
+                                           "person at the screen to accept, unless an unattended password was set in "
+                                           "RustDesk's own settings.", "hint"),
                                      False, False, 0)
         self.remove_row = p.add(row(button("Remove the licence from this device", self.remove_licence)))
         p.add(row(*self.link_buttons()))
@@ -1299,9 +1417,7 @@ class Menu(Gtk.ApplicationWindow):
         if mode == "custom":
             args += [self.custom_host.get_text().strip(), self.custom_key.get_text().strip()]
         texts = {"carino": ("Let Carino Systems connect to this device?",
-                            "Carino will be able to connect to help: through RustDesk, which asks the person at the "
-                            "screen to accept, and over SSH on Carino's private support network. You can turn it off "
-                            "here at any time."),
+                            "Carino will be able to connect to help at any time, without someone accepting at the screen: through RustDesk with a password made for this device that only Carino receives, and over SSH on Carino's private support network. You can turn it off here at any time."),
                  "public": ("Allow remote control through RustDesk?",
                             "Anyone you give this device's RustDesk ID and password to will be able to see and control "
                             "its screen. Carino can't connect."),
@@ -1316,9 +1432,7 @@ class Menu(Gtk.ApplicationWindow):
 
     def set_monitoring(self, _switch, on):
         if on and not self.agree("Turn on monitoring?",
-                                 "Once a day this device will send Carino its details: name, make, model, serial number, "
-                                 "system version, network addresses and RustDesk ID. Never passwords, files or anything "
-                                 "typed."):
+                                 "Once a day this device will send Carino its details: name, make, model, serial number, processor, memory, storage, graphics, system version, network addresses, and its RustDesk ID and Carino's RustDesk password. Never your files or anything typed."):
             self.refresh_licence()
             return True
         args = ["carino-support", "monitoring", "on" if on else "off"] + (["--yes"] if on else [])
@@ -1332,10 +1446,8 @@ class Menu(Gtk.ApplicationWindow):
         isolated = key.upper().replace(" ", "").startswith("CISO")
         if not isolated and not self.agree(
                 "Activate Carino support and monitoring?",
-                "• Carino Systems will be able to connect to help: through RustDesk, which asks the person at the "
-                "screen to accept, and over SSH on Carino's private support network.\n"
-                "• Once a day this device will send Carino its details: name, make, model, serial number, system "
-                "version, network addresses and RustDesk ID. Never passwords, files or anything typed.\n\n"
+                "\u2022 Carino will be able to connect to help at any time, without someone accepting at the screen: through RustDesk with a password made for this device that only Carino receives, and over SSH on Carino's private support network." "\n"
+                "\u2022 Once a day this device will send Carino its details: name, make, model, serial number, processor, memory, storage, graphics, system version, network addresses, and its RustDesk ID and Carino's RustDesk password. Never your files or anything typed." "\n\n"
                 "Both can be turned off at any time here, in Licence and support."):
             return
         self.run_activate(key, isolated)
@@ -1467,14 +1579,15 @@ class Menu(Gtk.ApplicationWindow):
 
     def refresh_logs(self):
         what = self.log_what.get_active_id() or "problems"
-        self.log_view.get_buffer().set_text("Reading the log…")
+        self.log_view.get_buffer().set_text(_("Reading the log…"))
 
         def done(res):
             ok, out = res
             text = out.strip()
             if not text or text == "-- No entries --":
                 text = "Nothing to show here." if ok else "The log couldn't be read."
-            self.log_view.get_buffer().set_text(text)
+            self.log_view.get_buffer().set_text(_(text) if text in ("Nothing to show here.",
+                                                                   "The log couldn't be read.") else text)
             adj = self.log_scroll.get_vadjustment()  # newest last: show the end
             GLib.idle_add(lambda: adj.set_value(adj.get_upper()) and False)
         in_background(lambda: run("carino-support", "logs", what, str(int(self.log_lines.get_value())),
@@ -1526,4 +1639,5 @@ if __name__ == "__main__":
         sys.exit(0)
     with open(PIDFILE, "w") as f:
         f.write(str(os.getpid()))
+    install_translation()
     App().run(None)

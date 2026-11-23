@@ -6,7 +6,7 @@ Every image ships the same way in for Carino support, all self-hosted and open s
 |---|---|---|
 | **SSH certificates** | all (base) | The `carino-support` account logs in only with a short-lived certificate signed by Carino's support CA. It has passwordless sudo. |
 | **Support VPN** | all (base) | Fedora's open-source `tailscale` client for Carino's Headscale (`vpn.carino.systems`). Off until it is joined at handover. No logs go to Tailscale's servers. |
-| **RustDesk** | images with a screen (desktop-common) | Flatpak, preset to `rus.carino.systems` and its public key. Someone at the screen accepts each session. |
+| **RustDesk** | images with a screen (desktop-common) | Flatpak, preset to `rus.carino.systems` and its public key. In Carino mode it also has an unattended password made for that device (below); otherwise someone at the screen accepts each session. |
 
 Topo needs nothing on the machines: its monitor checks that they answer (ping, TCP, HTTP...).
 
@@ -48,9 +48,10 @@ check the tag, so an isolated key is only a label.
 ### Daily check-in (monitoring)
 
 `carino-checkin.timer` sends the device's host data once a day to
-`licence.carino.systems/api/checkin`: name, make, model, serial, OS and image, interfaces with
-addresses and MACs, gateway, DNS, support-VPN address, RustDesk ID. Never a password, a key, a file or
-anything a user typed. `sudo carino-support checkin --print` (or Settings › Licence › advanced › Show
+`licence.carino.systems/api/checkin`: name, make, model, serial, OS and image, processor (model, cores,
+threads), memory, storage (each disk, free space), graphics, interfaces with addresses and MACs,
+gateway, DNS, support-VPN address, the RustDesk ID and, in Carino mode, the RustDesk password below.
+No other password, no key, no file and nothing a user typed. `sudo carino-support checkin --print` (or Settings › Licence › advanced › Show
 what is sent) shows exactly that. The admin exports it per site as a Topo file; its devices have
 stable ids (`cl-<tenant>-<machine>`), so importing a newer export into the same Topo network updates
 them, and each carries a ping check on its support-VPN address.
@@ -97,9 +98,15 @@ ssh-keygen -s ~/.config/carino-support/ssh-ca -I "$USER-$(date +%F)" -n carino-s
 ssh carino-support@acme-meeting-room.mesh.carino.systems
 ```
 
-RustDesk: ask the person at the screen for the ID and one-time password RustDesk shows. Unattended access
-is off as shipped. Turn it on only when the customer agrees, with a different password per machine
-(RustDesk › Settings › Security › permanent password).
+RustDesk: the machine's page in licence.carino.systems/admin (Remote access) has its RustDesk ID and
+password. Every machine makes its own random password when it enters Carino mode (activating a
+licence does that, after the person agreed to unattended access): 16 letters and digits, kept
+root-only in `/var/lib/carino-support/rustdesk-password`, written into RustDesk's own settings
+(`RustDesk.toml` of the accounts that run it, never `/etc/skel`) and sent with the daily check-in.
+The server keeps it apart from the host data and never puts it in a Topo export. Leaving Carino mode
+(`remote none|public|custom`, or removing the licence) takes it out of RustDesk and deletes it, and
+the next check-in clears it on the server. Without Carino mode, ask the person at the screen for the
+ID and one-time password RustDesk shows.
 
 ## The customer's switch
 

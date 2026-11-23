@@ -4,8 +4,10 @@
 Run as root by carino-checkin.timer (daily) and right after `carino-support activate`. Only a
 machine with an online licence has a token (/var/lib/carino-support/device-token); without
 one it does nothing. What it sends is what a Topo device record holds: name, make, model,
-serial, OS and image, interfaces with addresses and MACs, gateway, DNS, the support-VPN
-address and the RustDesk ID. Never a password, a key, a file or anything a user typed.
+serial, OS and image, processor, memory, storage (disks and free space), graphics, interfaces with
+addresses and MACs, gateway, DNS, the support-VPN address, and the RustDesk ID with the unattended
+password Carino set for itself (Carino mode only; `carino-support remote carino`). No other password,
+no key, no file and nothing a user typed. --print shows that password as "(set)".
 
 The answer is the licence's state, kept in /var/lib/carino-support/licence for the menu and
 `carino-support status`. An expired licence only means a warning: nothing is turned off.
@@ -17,6 +19,7 @@ import glob
 import json
 import os
 import re
+import shlex
 import socket
 import subprocess
 import sys
@@ -114,11 +117,81 @@ def host_data():
             data["rustdesk_id"] = m.group(1)
             break
     data["remote_mode"] = kv(f"{STATE}/mode").get("mode", "none")
+    pw = read(f"{STATE}/rustdesk-password")
+    if pw and data["remote_mode"] == "carino":
+        data["rustdesk_password"] = pw
+    data.update(hardware())
     data["screen"] = os.path.isdir("/usr/share/fedora-images/flatpaks.d")
     up = read("/proc/uptime").split()
     if up:
         data["uptime_s"] = int(float(up[0]))
     return data
+
+
+def hardware():
+    """Processor, memory, storage and graphics."""
+    hw = {}
+    model, threads, cores = "", 0, set()
+    phys = core = None
+    for line in read("/proc/cpuinfo").splitlines():
+        k, _, v = line.partition(":")
+        k, v = k.strip(), v.strip()
+        if k == "processor":
+            threads += 1
+        elif k == "model name" and not model:
+            model = v
+        elif k == "physical id":
+            phys = v
+        elif k == "core id":
+            core = v
+            cores.add((phys, core))
+    if model:
+        hw["cpu"] = {"model": re.sub(r"\s+", " ", model), "threads": threads, **({"cores": len(cores)} if cores else {})}
+    mem = {}
+    for line in read("/proc/meminfo").splitlines():
+        k, _, v = line.partition(":")
+        if v.split() and v.split()[0].isdigit():
+            mem[k] = int(v.split()[0])
+    if "MemTotal" in mem:
+        hw["ram_gb"] = round(mem["MemTotal"] / 1048576, 1)
+    disks = []
+    for d in (run_json("lsblk", "-J", "-d", "-b", "-o", "NAME,MODEL,SERIAL,SIZE,TRAN,ROTA,TYPE") or {}).get("blockdevices", []):
+        if d.get("type") != "disk" or d.get("name", "").startswith(("zram", "loop")):
+            continue
+        kind = "nvme" if d["name"].startswith("nvme") else ("hdd" if d.get("rota") in (True, "1", 1) else (d.get("tran") or "ssd"))
+        disk = {"name": d["name"], "size_gb": round(int(d.get("size") or 0) / 1e9), "type": kind}
+        if (d.get("model") or "").strip():
+            disk["model"] = d["model"].strip()
+        if (d.get("serial") or "").strip():
+            disk["serial"] = d["serial"].strip()
+        disks.append(disk)
+    if disks:
+        hw["disks"] = disks
+    try:
+        st = os.statvfs("/var")
+        hw["storage"] = {"total_gb": round(st.f_blocks * st.f_frsize / 1e9), "free_gb": round(st.f_bavail * st.f_frsize / 1e9)}
+    except OSError:
+        pass
+    gpus = []
+    try:
+        out = subprocess.run(["lspci", "-mm"], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        out = ""
+    for line in out.splitlines():
+        try:
+            f = shlex.split(line)
+        except ValueError:
+            continue
+        if len(f) >= 4 and f[1] in ("VGA compatible controller", "Display controller", "3D controller"):
+            gpus.append(f"{f[2].replace(' Corporation', '')} {f[3]}")
+    if not gpus:   # no pciutils: the kernel's view
+        for card in sorted(glob.glob("/sys/class/drm/card[0-9]")):
+            vendor = {"0x8086": "Intel", "0x1002": "AMD", "0x10de": "NVIDIA"}.get(read(card + "/device/vendor"),
+                                                                                read(card + "/device/vendor"))
+            gpus.append(f"{vendor} {read(card + '/device/device')}".strip())
+    if gpus:
+        hw["gpus"] = gpus
+    return hw
 
 
 def save_licence(answer):
@@ -137,7 +210,8 @@ def save_licence(answer):
 def main():
     data = host_data()
     if "--print" in sys.argv:
-        print(json.dumps(data, indent=2))
+        shown = dict(data, **({"rustdesk_password": "(set)"} if data.get("rustdesk_password") else {}))
+        print(json.dumps(shown, indent=2))
         return 0
     if kv(f"{STATE}/mode").get("monitoring") == "off":
         print("carino-checkin: monitoring is off on this machine, nothing sent")

@@ -121,6 +121,48 @@ rustdesk_set() {   # rustdesk_set HOST KEY (both empty: RustDesk's public server
   pkill -f "$RUSTDESK_ID" 2>/dev/null || true
 }
 
+# The unattended password for Carino (mode carino only): made once per machine, kept root-only in
+# $STATE/rustdesk-password, written into RustDesk's own settings (RustDesk.toml, which RustDesk then
+# encrypts) of the accounts that run it, and sent to Carino with the RustDesk ID by carino-checkin.
+# Leaving Carino mode takes it out again. Never in /etc/skel: every account would share it.
+rustdesk_main_files() {
+  local f
+  while IFS= read -r f; do
+    [[ $f == /etc/skel/* ]] || printf '%s\n' "${f%/*}/RustDesk.toml"
+  done < <(rustdesk_files)
+}
+
+rustdesk_password() {   # rustdesk_password on|off
+  local pw f dir owner tmp
+  pkill -f "$RUSTDESK_ID" 2>/dev/null || true   # RustDesk would write its old settings back
+  sleep 1
+  if [[ $1 == on ]]; then
+    if [[ ! -s $STATE/rustdesk-password ]]; then
+      # 48 random bytes in base64 leave ~62 letters and digits: keep 16. (No `tr < /dev/urandom | head`:
+      # tr dies of the closed pipe, and pipefail would stop this script.)
+      pw=$(head -c 48 /dev/urandom | base64 -w0 | tr -dc 'A-Za-z0-9')
+      (umask 077; printf '%s' "${pw:0:16}" > "$STATE/rustdesk-password")
+    fi
+    pw=$(cat "$STATE/rustdesk-password")
+  fi
+  while IFS= read -r f; do
+    dir=${f%/*}
+    owner=$(stat -c %U "${f%%/.var/*}")
+    install -d -m 700 -o "$owner" -g "$owner" "$dir"
+    tmp=$(mktemp)
+    if [[ -f $f ]]; then
+      grep -v -E '^password *=' "$f" > "$tmp" || true
+    fi
+    if [[ $1 == on ]]; then
+      # A top-level key: it goes before any [section].
+      { printf "password = '%s'\n" "$pw"; cat "$tmp"; } > "$tmp.new" && mv "$tmp.new" "$tmp"
+    fi
+    install -m 600 -o "$owner" -g "$owner" "$tmp" "$f"
+    rm -f "$tmp"
+  done < <(rustdesk_main_files)
+  [[ $1 == on ]] || rm -f "$STATE/rustdesk-password"
+}
+
 # ---------------------------------------------------------------- Carino access
 carino_access() {   # carino_access on|off: the SSH support account and the VPN
   if [[ $1 == on ]]; then
@@ -138,10 +180,10 @@ carino_access() {   # carino_access on|off: the SSH support account and the VPN
 set_mode() {   # set_mode MODE [HOST KEY]
   install -d -m 755 "$STATE"
   case $1 in
-    carino) carino_access on;  rustdesk_set "$RUSTDESK_SERVER" "$RUSTDESK_KEY" ;;
-    public) carino_access off; rustdesk_set "" "" ;;
-    custom) carino_access off; rustdesk_set "$2" "$3" ;;
-    none)   carino_access off; rustdesk_set "" "" ;;
+    carino) carino_access on;  rustdesk_password on;  rustdesk_set "$RUSTDESK_SERVER" "$RUSTDESK_KEY" ;;
+    public) carino_access off; rustdesk_password off; rustdesk_set "" "" ;;
+    custom) carino_access off; rustdesk_password off; rustdesk_set "$2" "$3" ;;
+    none)   carino_access off; rustdesk_password off; rustdesk_set "" "" ;;
   esac
   local monitoring
   monitoring=$(get mode monitoring)
@@ -241,8 +283,8 @@ case "${1:-status}" in
     fi
     name=${3:-$(hostname -s)}
     acknowledge "Activating gives this device Carino support and monitoring:
- - Carino Systems will be able to connect to help (RustDesk asks the person at the screen to accept; SSH over Carino's private support network);
- - once a day it sends Carino its details: name, make, model, serial number, system version, network addresses and RustDesk ID. Never passwords, files or anything typed.
+ - Carino Systems will be able to connect to help at any time, without someone accepting at the screen: through RustDesk with a password made for this device that only Carino receives, and over SSH on Carino's private support network;
+ - once a day it sends Carino its details: name, make, model, serial number, processor, memory, storage, graphics, system version, network addresses, and the RustDesk ID and password. Never your files or anything typed.
 Both can be turned off at any time in Settings › Remote support."
     ask_carino() {   # sets code and resp
       local out
@@ -302,7 +344,17 @@ Both can be turned off at any time in Settings › Remote support."
     set_mode carino
     set_monitoring on
     systemctl enable --now carino-checkin.timer >/dev/null 2>&1 || true
+    # RustDesk makes its ID when it first starts (the kiosk session starts it within seconds; on a
+    # desktop, when someone opens it): wait a little for it, so the first check-in carries it.
+    for _ in $(seq 30); do
+      grep -qs "^id *= *'[0-9]" /var/home/*/.var/app/"$RUSTDESK_ID"/config/rustdesk/RustDesk.toml && break
+      sleep 2
+    done
     /usr/libexec/carino-checkin >/dev/null 2>&1 || echo "First check-in didn't go through; it retries daily."
+    if ! grep -qs "^id *= *'[0-9]" /var/home/*/.var/app/"$RUSTDESK_ID"/config/rustdesk/RustDesk.toml; then
+      # No RustDesk ID yet: check in again later instead of waiting for tomorrow.
+      systemd-run --quiet --on-active=10min --unit=carino-checkin-soon /usr/libexec/carino-checkin >/dev/null 2>&1 || true
+    fi
     echo "Activated for $org ($site). Carino support and monitoring are on. $message"
     ;;
   licence|license)
@@ -354,7 +406,7 @@ Both can be turned off at any time in Settings › Remote support."
         die "Carino support needs an online licence (CARI-…); this one is for an isolated organization"
       fi
       case ${2:-} in
-        carino) acknowledge "Carino Systems will be able to connect to this device to help: through RustDesk, which asks the person at the screen to accept, and over SSH on Carino's private support network." ;;
+        carino) acknowledge "Carino Systems will be able to connect to this device to help at any time, without someone accepting at the screen: through RustDesk with a password made for this device that only Carino receives, and over SSH on Carino's private support network." ;;
         public|custom) acknowledge "Anyone you give this device's RustDesk ID and password to will be able to see and control its screen." ;;
       esac
     fi
@@ -383,7 +435,7 @@ Both can be turned off at any time in Settings › Remote support."
     case ${2:-} in
       on)
         [[ $(get licence type) == online ]] || die "monitoring needs an online licence (CARI-…)"
-        acknowledge "Once a day this device will send Carino its details: name, make, model, serial number, system version, network addresses and RustDesk ID. Never passwords, files or anything typed."
+        acknowledge "Once a day this device will send Carino its details: name, make, model, serial number, processor, memory, storage, graphics, system version, network addresses, and its RustDesk ID and Carino's RustDesk password. Never your files or anything typed."
         set_monitoring on; echo "Monitoring is on." ;;
       off) set_monitoring off; echo "Monitoring is off: this device sends nothing to Carino." ;;
       *) die "usage: carino-support monitoring on|off" ;;
