@@ -529,6 +529,32 @@ def remote_mode():
     return kv(f"{STATE}/mode").get("mode", "none")
 
 
+NAMELESS = "(null)"   # what PipeWire shows for a card it described before the card was ready
+
+
+def clean_desc(text):
+    """A description without PipeWire's "(null)" bits; "" when nothing is left."""
+    return " ".join((text or "").replace(NAMELESS, " ").split()).strip(" -·+")
+
+
+def device_desc(d, kind):
+    """A readable name for a speaker or microphone. Usually its description; when that is "(null)" (sound
+    started before the card was ready), something from its properties or its internal name."""
+    desc = clean_desc(d.get("description"))
+    if desc:
+        return desc
+    props = d.get("properties") or {}
+    for k in ("device.profile.description", "node.nick", "alsa.card_name", "device.product.name"):
+        if clean_desc(props.get(k)):
+            return clean_desc(props.get(k))
+    name = d.get("name", "").lower()
+    for word, text in (("hdmi", "HDMI (TV or screen)"), ("iec958", "Digital output"), ("bluez", "Bluetooth"),
+                       ("usb", "USB sound"), ("headset", "Headset"), ("headphone", "Headphones")):
+        if word in name:
+            return text
+    return "Built-in speakers" if kind == "sink" else "Built-in microphone"
+
+
 def audio_devices(kind):
     """[(name, description, volume %)] of the speakers ("sink") or microphones ("source"), and the default's
     name. Through pactl, which talks to PipeWire."""
@@ -550,11 +576,23 @@ def audio_devices(kind):
             except ValueError:
                 pass
             break
-        devs.append((d.get("name", ""), d.get("description") or d.get("name", ""), vol))
+        devs.append((d.get("name", ""), device_desc(d, kind), vol))
     if kind == "sink":
         devs += hidden_outputs()
     ok, default = run("pactl", "get-default-" + kind, timeout=5)
     return devs, (default.strip() if ok else "")
+
+
+def sound_descriptions():
+    """{"sink": [description…], "source": […]} as PipeWire gives them, to tell when it shows "(null)"."""
+    out = {}
+    for kind in ("sink", "source"):
+        ok, text = run("pactl", "-f", "json", "list", kind + "s", timeout=10)
+        try:
+            out[kind] = [d.get("description") or "" for d in json.loads(text)] if ok else []
+        except ValueError:
+            out[kind] = []
+    return out
 
 
 def hidden_outputs():
@@ -572,7 +610,7 @@ def hidden_outputs():
         active = card.get("active_profile") or ""
         act_out = next((x for x in active.split("+") if x.startswith("output:")), "")
         act_in = next((x for x in active.split("+") if x.startswith("input:")), "")
-        cdesc = (card.get("properties") or {}).get("device.description") or card.get("name", "")
+        cdesc = clean_desc((card.get("properties") or {}).get("device.description")) or "Sound card"
         best = {}
         for prof, info in (card.get("profiles") or {}).items():
             if not info.get("sinks"):
@@ -585,7 +623,8 @@ def hidden_outputs():
             # nothing detected is still offered: some TVs and adapters never say they are there.
             score = (not unplugged, act_in in prof.split("+") if act_in else True, info.get("priority", 0))
             if out_part not in best or score > best[out_part][0]:
-                desc = (info.get("description") or out_part).split(" + ")[0]
+                desc = clean_desc((info.get("description") or "").split(" + ")[0]) or \
+                    ("HDMI (TV or screen)" if "hdmi" in out_part else out_part[len("output:"):])
                 if unplugged:
                     desc += " (nothing detected)"
                 best[out_part] = (score, prof, desc)
@@ -652,6 +691,7 @@ class SoundControls(Gtk.Grid):
     def refresh(self):
         def done(res):
             found = False
+            nameless = False
             for kind, (devs, default) in res.items():
                 combo, scale, ch, sh = self.parts[kind]
                 with combo.handler_block(ch), scale.handler_block(sh):
@@ -665,8 +705,19 @@ class SoundControls(Gtk.Grid):
                 combo.set_sensitive(bool(devs))
                 scale.set_sensitive(bool(devs))
                 found = found or bool(devs)
-            self.none.set_visible(not found)
-        in_background(lambda: {k: audio_devices(k) for k in ("sink", "source")}, done)
+                nameless = nameless or any(NAMELESS in n for n in names_raw.get(kind, ()))
+            # Nothing, or what PipeWire shows before the card was ready: offer to restart sound.
+            self.none.get_children()[0].set_text("Sound isn't ready. Restart it if you hear nothing."
+                                                 if found else "No speakers or microphones found.")
+            self.none.set_visible(not found or nameless)
+
+        names_raw = {}
+
+        def work():
+            res = {k: audio_devices(k) for k in ("sink", "source")}
+            names_raw.update(sound_descriptions())
+            return res
+        in_background(work, done)
 
 
 class Page(Gtk.Box):

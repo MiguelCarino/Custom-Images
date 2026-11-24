@@ -70,19 +70,27 @@ notice_pid=""
 
 # Sound. Now and then PipeWire starts before the sound card is ready (Intel's SOF firmware loads a
 # few seconds into boot) or before this session may use it, and it offers only its "Dummy Output":
-# no speaker, no microphone. For the first minutes, if the machine has a sound card but PipeWire shows
-# none, restart PipeWire (at most twice). Logged, so Settings › Logs › Apps and screen shows it.
+# no speaker, no microphone. Or, after a log out or a restart, it lists the card with "(null)" for
+# its names: it described the card before the card was ready. For the first minutes, if the machine
+# has a sound card and PipeWire shows either, restart PipeWire (at most twice). Logged, so
+# Settings › Logs › Apps and screen shows it.
 sound_ok=0 sound_restarts=0 sound_since=$SECONDS
 check_sound() {
   (( sound_ok || SECONDS - sound_since > 180 )) && return
-  if pactl list short sinks 2>/dev/null | grep -qv 'auto_null'; then
+  local sinks why
+  sinks=$(pactl list sinks 2>/dev/null)
+  if ! grep -qE '^[[:space:]]*Name: ' <<<"$sinks" || ! grep -E '^[[:space:]]*Name: ' <<<"$sinks" | grep -qv 'auto_null'; then
+    why="no speakers in PipeWire although the machine has a sound card"
+  elif { echo "$sinks"; pactl list sources 2>/dev/null; } | grep -qE '^[[:space:]]*Description: .*\(null\)'; then
+    why='PipeWire shows the sound card as "(null)"'
+  else
     sound_ok=1
     return
   fi
   grep -q '\]:' /proc/asound/cards 2>/dev/null || return   # no sound card at all: nothing to wait for
   if (( SECONDS - sound_since > 20 * (sound_restarts + 1) && sound_restarts < 2 )); then
     sound_restarts=$(( sound_restarts + 1 ))
-    logger -t carino-kiosk "no speakers in PipeWire although the machine has a sound card: restarting it ($sound_restarts)"
+    logger -t carino-kiosk "$why: restarting it ($sound_restarts)"
     systemctl --user restart wireplumber.service pipewire.service pipewire-pulse.service 2>/dev/null
   fi
 }

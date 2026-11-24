@@ -150,6 +150,26 @@ class SoundOutputs(unittest.TestCase):
         devs, _default = M.audio_devices("sink")
         self.assertEqual(devs, [])
 
+    def test_null_descriptions_get_names(self):
+        # After a log out or restart PipeWire can describe the card before it is ready: "(null)".
+        sinks = [{"name": "alsa_output.pci-0000_00_1f.3.hdmi-stereo", "description": "(null)", "volume": {}},
+                 {"name": "alsa_output.pci-0000_00_1f.3.analog-stereo", "description": "(null) (null)",
+                  "volume": {}, "properties": {"alsa.card_name": "HDA Intel PCH"}}]
+        cards = [dict(self.CARDS[0], properties={"device.description": "(null)"})]
+
+        def fake(*c, **k):
+            if "sinks" in c:
+                return True, json.dumps(sinks)
+            if "cards" in c:
+                return True, json.dumps(cards)
+            return True, ""
+        M.run = fake
+        devs, _default = M.audio_devices("sink")
+        descs = [d[1] for d in devs]
+        self.assertEqual(descs[:2], ["HDMI (TV or screen)", "HDA Intel PCH"])
+        self.assertFalse([d for d in descs if "(null)" in d], descs)
+        self.assertTrue(any("(null)" in x for x in M.sound_descriptions()["sink"]))
+
 
 class NetworkStatus(unittest.TestCase):
     def setUp(self):
