@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# carino-overscan — fit the picture inside a screen that crops its edges (carino-menu › Settings ›
+# Display › Picture size). Many TVs "overscan": they enlarge the picture a few percent and cut the
+# edges off, so the clock, buttons and window edges are lost. The TV's own setting is the best fix
+# (Just Scan, Screen Fit, Full Pixel, 1:1, Overscan off); this is for screens without one.
+#
+#   carino-overscan                  apply the saved size to each connected screen (the session runs this)
+#   carino-overscan OUTPUT PERCENT   shrink OUTPUT's picture by PERCENT (0-15; 0: full size), apply, save
+#   carino-overscan --status         OUTPUT=PERCENT for each connected screen
+#
+# How: with the driver's own underscan when it has one (AMD, Radeon, NVIDIA's open driver): the
+# graphics card draws the picture smaller and nothing else changes. Otherwise with a RandR transform
+# that scales the whole screen down and centres it (Intel): full-screen apps fit too, but X makes the
+# desktop a little larger than the screen, so a maximized window can reach slightly into the right
+# and bottom edges; carino-menu and Glance size themselves to the visible part.
+# Saved per account in ~/.config/carino-kiosk/overscan (OUTPUT=PERCENT).
+set -u
+
+CONF="${XDG_CONFIG_HOME:-$HOME/.config}/carino-kiosk/overscan"
+MAX=15
+
+saved() { sed -n "s/^$1=\([0-9]\{1,2\}\)\$/\1/p" "$CONF" 2>/dev/null | tail -1; }
+
+connected() { xrandr --query 2>/dev/null | awk '$2 == "connected" { print $1 }'; }
+
+mode_of() {   # the output's mode (not the transformed size): the starred line under it
+  xrandr --query 2>/dev/null | awk -v o="$1" '
+    $1 == o { f = 1; next }
+    /^[^ \t]/ { f = 0 }
+    f && /\*/ { split($1, a, "x"); print a[1], a[2] + 0; exit }'
+}
+
+has_underscan() {   # the driver offers "underscan" for this output
+  xrandr --prop 2>/dev/null | awk -v o="$1" '
+    $1 == o { f = 1; next }
+    /^[^ \t]/ { f = 0 }
+    f && $1 == "underscan:" { found = 1 }
+    END { exit !found }'
+}
+
+apply() {   # apply OUTPUT PERCENT
+  local out=$1 pct=$2 w h s tx ty
+  read -r w h < <(mode_of "$out") || return 0
+  [[ ${w:-} =~ ^[0-9]+$ && ${h:-} =~ ^[0-9]+$ ]] || return 0
+  if has_underscan "$out"; then
+    if (( pct == 0 )); then
+      xrandr --output "$out" --set underscan off
+    else
+      # Each border is half the shrink; the property allows at most 128 pixels.
+      local hb=$(( w * pct / 200 )) vb=$(( h * pct / 200 ))
+      (( hb > 128 )) && hb=128
+      (( vb > 128 )) && vb=128
+      xrandr --output "$out" --set underscan on --set "underscan hborder" "$hb" --set "underscan vborder" "$vb"
+    fi
+    return
+  fi
+  if (( pct == 0 )); then
+    xrandr --output "$out" --transform none
+    return
+  fi
+  # Screen pixel -> desktop pixel: scale s = 100/(100-pct), shifted so the desktop sits in the middle.
+  s=$(awk -v p="$pct" 'BEGIN { printf "%.6f", 100 / (100 - p) }')
+  tx=$(awk -v s="$s" -v w="$w" 'BEGIN { printf "%.3f", -(s - 1) * w / 2 }')
+  ty=$(awk -v s="$s" -v h="$h" 'BEGIN { printf "%.3f", -(s - 1) * h / 2 }')
+  xrandr --output "$out" --transform "$s,0,$tx,0,$s,$ty,0,0,1"
+}
+
+case ${1:-} in
+  --status)
+    while read -r o; do
+      p=$(saved "$o")
+      echo "$o=${p:-0}"
+    done < <(connected)
+    ;;
+  "")
+    while read -r o; do
+      p=$(saved "$o")
+      if [[ -n $p ]]; then
+        apply "$o" "$(( 10#$p ))"
+      fi
+    done < <(connected)
+    ;;
+  -*)
+    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' >&2
+    exit 2
+    ;;
+  *)
+    out=$1 pct=${2:-}
+    if ! [[ $pct =~ ^[0-9]{1,2}$ ]] || (( 10#$pct > MAX )); then
+      echo "carino-overscan: PERCENT is 0 to $MAX" >&2
+      exit 1
+    fi
+    pct=$(( 10#$pct ))
+    connected | grep -qxF -- "$out" || { echo "carino-overscan: no connected screen called $out" >&2; exit 1; }
+    apply "$out" "$pct" || exit 1
+    mkdir -p "${CONF%/*}"
+    { grep -v "^$out=" "$CONF" 2>/dev/null; echo "$out=$pct"; } > "$CONF.new" && mv "$CONF.new" "$CONF"
+    ;;
+esac

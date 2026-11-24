@@ -48,6 +48,7 @@ STATE = "/var/lib/carino-support"
 BROWSER = "org.gnome.Epiphany"
 WALLPAPERS = "/usr/share/backgrounds/carino/3840x2160"
 WALLPAPER_SET = "/usr/libexec/carino-wallpaper"
+OVERSCAN = "/usr/libexec/carino-overscan"
 RUSTDESK = "com.rustdesk.RustDesk"
 KEYMAPS = [("us", "English (US)"), ("latam", "Spanish (Latin America)"), ("es", "Spanish (Spain)"),
            ("gb", "English (UK)"), ("br", "Portuguese (Brazil)"), ("fr", "French"), ("de", "German"),
@@ -173,6 +174,8 @@ button.danger label { color: #fde2e2; }
 .gstat label { font-size: 20px; color: #ffffff; }
 .gstat image { color: #eab308; }
 .ghint { font-size: 15px; color: #c9c1aa; }
+/* Settings, Display: the edges of the picture while Picture size is open */
+.edges { border: 6px solid #eab308; }
 /* Wallpapers */
 .wall { padding: 4px; border: 3px solid transparent; background: #2a2414; }
 .wall:hover { border-color: #5a4d2e; }
@@ -784,13 +787,33 @@ def device_status():
     return rows
 
 
+def visible_size(x, y, width, height, query=None):
+    """The part of a screen people see. When Picture size shrinks a screen with a transform (carino-overscan,
+    Intel), X reports it larger than its mode: the visible desktop is the mode's size from its corner."""
+    if query is None:
+        ok, query = run("xrandr", "--query", timeout=5)
+        if not ok:
+            return width, height
+    here = False
+    for line in query.splitlines():
+        if not line[:1].isspace():
+            m = re.search(r" connected (?:primary )?(\d+)x(\d+)\+(\d+)\+(\d+)", line)
+            here = bool(m) and (int(m.group(3)), int(m.group(4))) == (x, y)
+        elif here and "*" in line:
+            mw, mh = (int(v) for v in re.match(r"\s*(\d+)x(\d+)", line).groups())
+            return min(width, mw), min(height, mh)
+    return width, height
+
+
 def screen_area(win=None):
+    """(x, y, width, height) of the screen the menu is on, as people see it."""
     disp = Gdk.Display.get_default()
     mon = None
     if win is not None and win.get_window() is not None:
         mon = disp.get_monitor_at_window(win.get_window())
     mon = mon or disp.get_primary_monitor() or disp.get_monitor(0)
-    return mon.get_geometry()
+    g = mon.get_geometry()
+    return (g.x, g.y, *visible_size(g.x, g.y, g.width, g.height))
 
 
 class SoundControls(Gtk.Grid):
@@ -977,13 +1000,13 @@ class Menu(Gtk.ApplicationWindow):
 
     def place(self, full):
         """The whole screen, or a strip at its right edge (the quick panel)."""
-        g = screen_area(self)
+        x, y, w, h = screen_area(self)
         if full:
-            self.move(g.x, g.y)
-            self.resize(g.width, g.height)
+            self.move(x, y)
+            self.resize(w, h)
         else:
-            self.move(g.x + g.width - self.QUICK_WIDTH, g.y)
-            self.resize(self.QUICK_WIDTH, g.height)
+            self.move(x + w - self.QUICK_WIDTH, y)
+            self.resize(self.QUICK_WIDTH, h)
 
     def toggle(self):
         if self.get_visible():
@@ -998,11 +1021,13 @@ class Menu(Gtk.ApplicationWindow):
         self.present()
 
     def show_start(self):
+        self.views.get_style_context().remove_class("edges")
         self.views.set_visible_child_name("start")
         self.place(True)
         self.refresh_start()
 
     def show_quick(self):
+        self.views.get_style_context().remove_class("edges")
         self.views.set_visible_child_name("quick")
         self.place(False)
         self.refresh_quick()
@@ -1376,6 +1401,9 @@ class Menu(Gtk.ApplicationWindow):
         return box
 
     def refresh_page(self):
+        # Display shows the picture's edges: a gold frame around the whole menu
+        ctx = self.views.get_style_context()
+        (ctx.add_class if self.settings_stack.get_visible_child_name() == "display" else ctx.remove_class)("edges")
         fn = self.refreshers.get(self.settings_stack.get_visible_child_name())
         if fn:
             fn()
@@ -1655,8 +1683,16 @@ class Menu(Gtk.ApplicationWindow):
     # Display
     def page_display(self):
         p = Page("Display", "For TVs and projectors.")
-        p.add(row(button("Automatic", lambda: spawn("xrandr", "--auto")),
+        p.add(row(button("Automatic", lambda: in_background(lambda: (run("xrandr", "--auto"), run(OVERSCAN)),
+                                                            lambda _r: self.after_screen_change())),
                   button("Same picture on every screen", self.mirror)))
+        if os.access(OVERSCAN, os.X_OK):
+            p.add(label("Picture size", "section"))
+            p.add(label("The gold frame around this menu marks the edges of the picture. If part of it is cut off "
+                        "(many TVs do that), look first in the TV's own menu for Just Scan, Screen Fit, Full Pixel "
+                        "or Overscan off. If it has none, make the picture smaller here until all four sides show.",
+                        "hint"))
+            self.overscan_rows = p.add(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8))
         if os.path.isdir(WALLPAPERS) and os.access(WALLPAPER_SET, os.X_OK):
             p.add(label("Wallpaper", "section"))
             self.wall_every = Gtk.ComboBoxText()
@@ -1685,10 +1721,50 @@ class Menu(Gtk.ApplicationWindow):
                 self.walls.add(b)
                 self.wall_buttons[name] = (b, thumb)
             self.wall_thumbs_loaded = False
-            self.refreshers["display"] = self.refresh_wallpapers
+        self.refreshers["display"] = self.refresh_display
         if shutil.which("arandr"):
             p.add_adv(button("Arrange screens, resolution and position…", lambda: self.launch("arandr")))
         return p
+
+    def refresh_display(self):
+        if hasattr(self, "overscan_rows"):
+            in_background(lambda: run(OVERSCAN, "--status", timeout=10), self.show_overscan)
+        if hasattr(self, "wall_buttons"):
+            self.refresh_wallpapers()
+
+    def show_overscan(self, res):
+        """One row per connected screen: how much smaller its picture is, 0 to 15%."""
+        ok, out = res
+        clear(self.overscan_rows)
+        screens = [ln.split("=", 1) for ln in out.splitlines() if ok and "=" in ln]
+        for name, pct in screens:
+            sc = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 15, 1)
+            sc.set_digits(0)
+            sc.set_value(int(pct) if pct.isdigit() else 0)
+            sc.set_size_request(320, -1)
+            sc.connect("format-value", lambda _s, v: f"{int(v)} %")
+            for v in (0, 5, 10, 15):
+                sc.add_mark(v, Gtk.PositionType.BOTTOM, None)
+            self.overscan_rows.pack_start(row(
+                label(name if len(screens) > 1 else "Smaller by", wrap=False), sc,
+                button("Apply", lambda n=name, s=sc: self.set_overscan(n, int(s.get_value()))),
+                button("Full size", lambda n=name, s=sc: (s.set_value(0), self.set_overscan(n, 0)))), False, False, 0)
+        if not screens:
+            self.overscan_rows.pack_start(label("No screen found.", "hint"), False, False, 0)
+        self.overscan_rows.show_all()
+
+    def set_overscan(self, name, pct):
+        def done(res):
+            ok, out = res
+            if ok:
+                self.after_screen_change()
+            else:
+                self.message(out or "It didn't work.", error=True)
+        in_background(lambda: run(OVERSCAN, name, str(pct), timeout=20), done)
+
+    def after_screen_change(self):
+        """The screen changed size: fill it again once X has settled, and draw the wallpaper for it."""
+        GLib.timeout_add(1200, lambda: (self.place(True), spawn(WALLPAPER_SET), False)[-1])
 
     def refresh_wallpapers(self):
         ok, out = run(WALLPAPER_SET, "--status", timeout=5)
@@ -2132,11 +2208,11 @@ class Glance(Gtk.Window):
         self.set_decorated(False)
         self.set_keep_above(True)
         self.set_skip_taskbar_hint(True)
-        g = screen_area()
-        self.move(g.x, g.y)
-        self.set_default_size(g.width, g.height)
+        x, y, w, h = screen_area()
+        self.move(x, y)
+        self.set_default_size(w, h)
         over = Gtk.Overlay()
-        over.add(self.wallpaper(g.width, g.height))
+        over.add(self.wallpaper(w, h))
         scrim = Gtk.Box()
         scrim.get_style_context().add_class("scrim")
         over.add_overlay(scrim)
