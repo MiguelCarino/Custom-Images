@@ -27,15 +27,6 @@
   Browser and Settings as tiles, sound, and "This device" on the right (network, speaker, microphone,
   remote support with the RustDesk ID), each row opening its Settings page. `KIND` in `menu.conf`
   names the device above "Start" ("Meeting room").
-- **Picture size (kiosk, Settings › Display):** for TVs that crop the picture's edges (overscan). While
-  the Display page is open the menu has a gold frame at its edges; making the picture 0 to 15% smaller
-  until all four sides show is `carino-overscan OUTPUT PERCENT`, saved per screen and re-applied at
-  login and when a screen changes. The picture gets an even black frame on all four sides: through the
-  driver's `underscan` where there is one (AMD, Radeon, NVIDIA's open driver), else (Intel) by scaling
-  the whole screen down with a RandR transform and marking its centred part as the screen
-  (`xrandr --setmonitor carino-OUTPUT`), so windows, full-screen apps, the menu and the wallpaper stay
-  inside the frame. The TV's own setting (Just Scan, Screen Fit, Full Pixel, Overscan off) is better
-  when it has one, and the page says so first.
 - **Quick panel (kiosk):** during a call (a Zoom meeting window) the Windows key opens a strip at the
   right edge instead of Start, so the call stays in view: volume, microphone and sound mute, network,
   Start, and Leave the call (closes the call's window; the app asks leave or end).

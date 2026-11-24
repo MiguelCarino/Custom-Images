@@ -61,8 +61,14 @@ fi
 # A kiosk screen must not blank or power down by itself.
 xset s off -dpms s noblank 2>/dev/null
 xsetroot -solid '#14110a' 2>/dev/null
-# Settings › Display › Picture size: screens that crop their edges get their saved smaller picture.
-/usr/libexec/carino-overscan 2>/dev/null
+# Undo the short-lived "Picture size" setting (removed): a saved size shrank screens that were fine.
+if [[ -e ${XDG_CONFIG_HOME:-$HOME/.config}/carino-kiosk/overscan ]]; then
+  for o in $(xrandr --query 2>/dev/null | awk '$2 == "connected" { print $1 }'); do
+    xrandr --delmonitor "carino-$o" 2>/dev/null
+    xrandr --output "$o" --transform none 2>/dev/null
+  done
+  rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/carino-kiosk/overscan"
+fi
 /usr/libexec/carino-wallpaper 2>/dev/null
 screen_size="$(xrandr --current 2>/dev/null | head -1)"
 wall_since=$SECONDS
@@ -133,9 +139,7 @@ while :; do
   # A screen plugged in, turned or resized: draw the wallpaper again for its shape.
   size="$(xrandr --current 2>/dev/null | head -1)"
   if [[ "$size" != "$screen_size" ]]; then
-    # A screen plugged in or changed: its saved picture size first (that can change the size again).
-    /usr/libexec/carino-overscan 2>/dev/null
-    screen_size="$(xrandr --current 2>/dev/null | head -1)"
+    screen_size="$size"
     /usr/libexec/carino-wallpaper 2>/dev/null
   fi
   # The wallpaper changes by itself (Settings › Display: every 30 minutes unless changed there).

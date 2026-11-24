@@ -52,7 +52,6 @@ STATE = "/var/lib/carino-support"
 BROWSER = "org.gnome.Epiphany"
 WALLPAPERS = "/usr/share/backgrounds/carino/3840x2160"
 WALLPAPER_SET = "/usr/libexec/carino-wallpaper"
-OVERSCAN = "/usr/libexec/carino-overscan"
 RUSTDESK = "com.rustdesk.RustDesk"
 KEYMAPS = [("us", "English (US)"), ("latam", "Spanish (Latin America)"), ("es", "Spanish (Spain)"),
            ("gb", "English (UK)"), ("br", "Portuguese (Brazil)"), ("fr", "French"), ("de", "German"),
@@ -106,52 +105,52 @@ stacksidebar row { transition: background 160ms ease-out; }
 dialog box, messagedialog box, .dialog-action-box { background: #1d1910; }
 textview.log, textview.log text { background: #0b0905; color: #e8e2d0; font-family: monospace; font-size: 12px; }
 /* Type */
-.kind { font-size: 14px; font-weight: 600; color: #eab308; letter-spacing: 2px; }
-.hero { font-size: 46px; font-weight: 300; color: #f2eee3; }
-.title { font-size: 34px; font-weight: 300; color: #f2eee3; }
-.big { font-size: 32px; font-weight: 300; }
-.clock { font-size: 40px; font-weight: 300; color: #f2eee3; }
-.date { font-size: 15px; color: #b9b19c; }
+.kind { font-size: 12px; font-weight: 600; color: #eab308; letter-spacing: 2px; }
+.hero { font-size: 34px; font-weight: 300; color: #f2eee3; }
+.title { font-size: 28px; font-weight: 300; color: #f2eee3; }
+.big { font-size: 26px; font-weight: 300; }
+.clock { font-size: 30px; font-weight: 300; color: #f2eee3; }
+.date { font-size: 13px; color: #b9b19c; }
 .hint { color: #a39a82; }
-.section { font-size: 21px; font-weight: 400; color: #eab308; margin-top: 12px; }
+.section { font-size: 18px; font-weight: 400; color: #eab308; margin-top: 8px; }
 .key { color: #a39a82; }
 .warn { background: #3a2a0a; border-left: 5px solid #eab308; padding: 14px; }
 .card { background: #1d1910; padding: 16px; }
 /* Buttons: flat and square */
 button { background: #2a2414; background-image: none; color: #f2eee3; border: none; border-radius: 0;
-         box-shadow: none; text-shadow: none; -gtk-icon-shadow: none; padding: 10px 18px; }
+         box-shadow: none; text-shadow: none; -gtk-icon-shadow: none; padding: 8px 14px; }
 button label { color: #f2eee3; }
 button:hover { background: #3a3220; }
 button:active { background: #eab308; }
 button:active label { color: #14110a; }
 button:disabled { background: #1d1910; }
 button:disabled label { color: #6b6250; }
-button.back { background: #2a2414; min-width: 60px; min-height: 60px; padding: 0; }
+button.back { background: #2a2414; min-width: 48px; min-height: 48px; padding: 0; }
 button.back image { color: #eab308; }
 button.close { background: transparent; }
 button.close image { color: #b9b19c; }
 /* Start: the main app as a gold card, square tiles, the room's status on the right */
-.herocard { background: #eab308; padding: 26px 28px; }
+.herocard { background: #eab308; padding: 16px 22px; }
 .herocard:hover { background: #facc15; }
 .herocard label, .herocard image { color: #14110a; }
-.herocard .hname { font-size: 40px; font-weight: 500; }
-.herocard .hsub { font-size: 17px; color: #4a3a06; }
-.tile { background: #2a2414; padding: 16px 18px; min-height: 110px; }
+.herocard .hname { font-size: 30px; font-weight: 500; }
+.herocard .hsub { font-size: 15px; color: #4a3a06; }
+.tile { background: #2a2414; padding: 10px 14px; min-height: 76px; }
 .tile:hover { background: #3a3220; }
-.tile label { font-size: 18px; font-weight: 500; }
-.tile .sub { font-size: 13px; font-weight: 400; color: #b9b19c; }
+.tile label { font-size: 16px; font-weight: 500; }
+.tile .sub { font-size: 12px; font-weight: 400; color: #b9b19c; }
 .tile image { color: #eab308; }
 .status-panel { background: #1d1910; }
-.strow { background: transparent; padding: 14px 18px; border-left: 5px solid transparent; }
+.strow { background: transparent; padding: 8px 14px; border-left: 5px solid transparent; }
 .strow:hover { background: #2a2414; border-left-color: #eab308; }
 .strow image { color: #eab308; }
 .strow.bad image { color: #f59e0b; }
-.strow .stname { font-size: 17px; }
-.strow .stsub { font-size: 14px; color: #b9b19c; }
+.strow .stname { font-size: 15px; }
+.strow .stsub { font-size: 13px; color: #b9b19c; }
 .strow.bad .stsub { color: #fbbf24; }
-.power { background: #2a2414; min-width: 96px; min-height: 72px; padding: 8px; }
+.power { background: #2a2414; min-width: 80px; min-height: 56px; padding: 6px; }
 .power image { color: #eab308; }
-.power label { font-size: 13px; }
+.power label { font-size: 12px; }
 .power:hover image { color: #14110a; }
 .power:hover { background: #eab308; }
 .power:hover label { color: #14110a; }
@@ -160,8 +159,8 @@ button.close image { color: #b9b19c; }
 .netstatus image { color: #eab308; }
 .netstatus.down image, .netstatus.down label { color: #f59e0b; }
 /* Support: the RustDesk ID */
-.ridtile { background: #1d1910; border-left: 5px solid #eab308; padding: 18px 22px; }
-.rid { font-size: 44px; font-weight: 300; }
+.ridtile { background: #1d1910; border-left: 5px solid #eab308; padding: 12px 18px; }
+.rid { font-size: 36px; font-weight: 300; }
 .ok { color: #86efac; }
 /* Quick panel (over a call) and Glance (the idle screen) */
 .quick { background: #1d1910; border-left: 4px solid #eab308; }
@@ -178,8 +177,6 @@ button.danger label { color: #fde2e2; }
 .gstat label { font-size: 20px; color: #ffffff; }
 .gstat image { color: #eab308; }
 .ghint { font-size: 15px; color: #c9c1aa; }
-/* Settings, Display: the edges of the picture while Picture size is open */
-.edges { border: 6px solid #eab308; }
 /* Wallpapers */
 .wall { padding: 4px; border: 3px solid transparent; background: #2a2414; }
 .wall:hover { border-color: #5a4d2e; }
@@ -197,8 +194,8 @@ entry, textview text, combobox button { background: #2a2414; color: #f2eee3; bor
 entry { padding: 8px 10px; }
 stacksidebar, stacksidebar scrolledwindow, stacksidebar list, .sidebar { border: none; box-shadow: none; }
 stacksidebar list { background: #1b170e; }
-stacksidebar row { padding: 12px 18px; border-left: 5px solid transparent; }
-stacksidebar row label { font-size: 18px; color: #a39a82; }
+stacksidebar row { padding: 8px 16px; border-left: 5px solid transparent; }
+stacksidebar row label { font-size: 16px; color: #a39a82; }
 stacksidebar row:hover { background: #241f14; }
 stacksidebar row:selected { background: #2a2414; border-left-color: #eab308; }
 stacksidebar row:selected label { color: #f2eee3; font-weight: 500; }
@@ -800,8 +797,7 @@ def device_status():
 
 
 def screen_area(win=None):
-    """(x, y, width, height) of the screen the menu is on. With Picture size on an Intel screen that is the
-    part inside the frame (carino-overscan marks it as the screen with xrandr --setmonitor)."""
+    """(x, y, width, height) of the screen the menu is on."""
     disp = Gdk.Display.get_default()
     mon = None
     if win is not None and win.get_window() is not None:
@@ -819,9 +815,9 @@ class SoundControls(Gtk.Grid):
         self.parts = {}
         for i, (kind, text) in enumerate((("sink", "Speaker"), ("source", "Microphone"))):
             combo = Gtk.ComboBoxText()
-            combo.set_size_request(280, -1)
+            combo.set_size_request(230, -1)
             scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 5)
-            scale.set_size_request(260, -1)
+            scale.set_size_request(200, -1)
             scale.set_value_pos(Gtk.PositionType.RIGHT)
             ch = combo.connect("changed", lambda c, k=kind: self.pick(k, c.get_active_id()))
             sh = scale.connect("value-changed", lambda sc, k=kind: spawn(
@@ -902,7 +898,7 @@ class Page(Gtk.Box):
     """A Settings page: simple controls first, the advanced ones behind a switch."""
 
     def __init__(self, title, hint=None):
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=24)
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin=12)
         if title:
             self.pack_start(label(title, "title"), False, False, 0)
         if hint:
@@ -1016,13 +1012,11 @@ class Menu(Gtk.ApplicationWindow):
         self.present()
 
     def show_start(self):
-        self.views.get_style_context().remove_class("edges")
         self.views.set_visible_child_name("start")
         self.place(True)
         self.refresh_start()
 
     def show_quick(self):
-        self.views.get_style_context().remove_class("edges")
         self.views.set_visible_child_name("quick")
         self.place(False)
         self.refresh_quick()
@@ -1097,11 +1091,11 @@ class Menu(Gtk.ApplicationWindow):
     def header(self, title, back=False, kind=None):
         """Back (in Settings), the kind of device and where it is, the title in large type; then the network,
         the clock and Close on the right."""
-        head = Gtk.Box(spacing=18, margin_start=48, margin_end=32, margin_top=28, margin_bottom=14)
+        head = Gtk.Box(spacing=14, margin_start=32, margin_end=20, margin_top=14, margin_bottom=6)
         if back:
             b = Gtk.Button(valign=Gtk.Align.CENTER)
             b.get_style_context().add_class("back")
-            b.add(themed_icon(["go-previous-symbolic"], 28) or Gtk.Label(label="‹"))
+            b.add(themed_icon(["go-previous-symbolic"], 24) or Gtk.Label(label="‹"))
             b.connect("clicked", lambda *_: self.show_start())
             head.pack_start(b, False, False, 0)
         tb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
@@ -1111,7 +1105,7 @@ class Menu(Gtk.ApplicationWindow):
         head.pack_start(tb, False, False, 0)
         close = Gtk.Button(valign=Gtk.Align.START)
         close.get_style_context().add_class("close")
-        close.add(themed_icon(["window-close-symbolic"], 26) or Gtk.Label(label="×"))
+        close.add(themed_icon(["window-close-symbolic"], 22) or Gtk.Label(label="×"))
         close.set_tooltip_text("Close")
         close.connect("clicked", lambda *_: self.hide())
         head.pack_end(close, False, False, 0)
@@ -1143,31 +1137,37 @@ class Menu(Gtk.ApplicationWindow):
         box.get_style_context().add_class("bg")
         self.start_head = self.header("Start", kind=self.cfg["KIND"])
         box.pack_start(self.start_head, False, False, 0)
-        self.banner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_start=48, margin_end=48)
+        self.banner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_start=32, margin_end=32)
         box.pack_start(self.banner, False, False, 0)
-        body = Gtk.Box(spacing=24, margin_start=48, margin_end=48, margin_top=8)
-        left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        self.hero = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        body = Gtk.Box(spacing=16, margin_start=32, margin_end=32, margin_top=4)
+        left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.hero = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         left.pack_start(self.hero, False, False, 0)
-        self.tiles = Gtk.Box(spacing=10, homogeneous=True)
+        self.tiles = Gtk.Box(spacing=8, homogeneous=True)
         left.pack_start(self.tiles, False, False, 0)
         self.start_sound = SoundControls()
         self.start_sound.set_halign(Gtk.Align.START)
-        self.start_sound.set_margin_top(14)
+        self.start_sound.set_margin_top(6)
         left.pack_start(self.start_sound, False, False, 0)
         body.pack_start(left, True, True, 0)
-        panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, width_request=380)
+        panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0, width_request=300)
         panel.get_style_context().add_class("status-panel")
-        panel.pack_start(label("This device", "section", wrap=False), False, False, 14)
+        panel.pack_start(label("This device", "section", wrap=False), False, False, 8)
         self.status_rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         panel.pack_start(self.status_rows, False, False, 0)
         body.pack_start(panel, False, False, 0)
-        box.pack_start(body, True, True, 0)
-        foot = Gtk.Box(spacing=12, margin_start=48, margin_end=48, margin_top=14, margin_bottom=28)
-        foot.pack_start(logo(150, 46), False, False, 0)
-        foot.pack_start(label("Tap a tile to open it. The Windows key brings you back here from any app. Updates "
-                              "are installed while the device restarts.", "hint", wrap=True), True, True, 12)
-        power = Gtk.Box(spacing=8)
+        # On a small screen the middle scrolls instead of pushing the footer off the bottom.
+        scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vscrollbar_policy=Gtk.PolicyType.AUTOMATIC,
+                                    propagate_natural_height=True)
+        scroll.add(body)
+        box.pack_start(scroll, True, True, 0)
+        foot = Gtk.Box(spacing=10, margin_start=32, margin_end=32, margin_top=8, margin_bottom=14)
+        foot.pack_start(logo(120, 38), False, False, 0)
+        hint = label("Tap a tile to open it. The Windows key brings you back here from any app. Updates "
+                     "are installed while the device restarts.", "hint", wrap=True)
+        hint.set_max_width_chars(60)
+        foot.pack_start(hint, True, True, 10)
+        power = Gtk.Box(spacing=6)
         for text, icons, cmd in (
                 ("Log out", ["system-log-out-symbolic"],
                  ["loginctl", "terminate-session", os.environ.get("XDG_SESSION_ID", "self")]),
@@ -1202,11 +1202,11 @@ class Menu(Gtk.ApplicationWindow):
         b = Gtk.Button()
         b.get_style_context().add_class("herocard")
         inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        img = app_icon(app, 72) or themed_icon(["camera-video-symbolic", "application-x-executable-symbolic"], 64)
+        img = app_icon(app, 48) or themed_icon(["camera-video-symbolic", "application-x-executable-symbolic"], 44)
         if img:
             img.set_halign(Gtk.Align.START)
             inner.pack_start(img, False, False, 0)
-        inner.pack_start(label(app_name(app), "hname", wrap=False), False, False, 18)
+        inner.pack_start(label(app_name(app), "hname", wrap=False), False, False, 4)
         inner.pack_start(label(APP_LINES.get(app, "Open"), "hsub", wrap=False), False, False, 0)
         b.add(inner)
         b.connect("clicked", lambda *_: self.launch("flatpak", "run", app))
@@ -1223,15 +1223,15 @@ class Menu(Gtk.ApplicationWindow):
         if apps:
             self.hero.pack_start(self.hero_card(apps[0]), False, False, 0)
         for a in apps[1:]:
-            self.tiles.pack_start(self.tile(app_name(a), "", app_icon(a, 40) or
-                                            themed_icon(["application-x-executable-symbolic"], 32),
+            self.tiles.pack_start(self.tile(app_name(a), "", app_icon(a, 32) or
+                                            themed_icon(["application-x-executable-symbolic"], 26),
                                             lambda a=a: self.launch("flatpak", "run", a)), True, True, 0)
         url = self.cfg["BROWSER_URL"]
         self.tiles.pack_start(self.tile("Browser", url.split("//")[-1],
-                                        themed_icon(["web-browser-symbolic", "applications-internet"], 32),
+                                        themed_icon(["web-browser-symbolic", "applications-internet"], 26),
                                         lambda: self.open_url(url)), True, True, 0)
         self.tiles.pack_start(self.tile("Settings", "Device, network, support…",
-                                        themed_icon(["emblem-system-symbolic", "preferences-system-symbolic"], 32),
+                                        themed_icon(["emblem-system-symbolic", "preferences-system-symbolic"], 26),
                                         self.open_settings), True, True, 0)
         self.hero.show_all()
         self.tiles.show_all()
@@ -1256,14 +1256,14 @@ class Menu(Gtk.ApplicationWindow):
             if bad:
                 ctx.add_class("bad")
             r = Gtk.Box(spacing=14)
-            img = themed_icon([icon, "dialog-information-symbolic"], 24)
+            img = themed_icon([icon, "dialog-information-symbolic"], 20)
             if img:
                 img.set_valign(Gtk.Align.START)
                 r.pack_start(img, False, False, 0)
             col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
             col.pack_start(label(name, "stname", wrap=False), False, False, 0)
             sub = label(text, "stsub", wrap=True)
-            sub.set_max_width_chars(30)
+            sub.set_max_width_chars(28)
             col.pack_start(sub, False, False, 0)
             r.pack_start(col, True, True, 0)
             b.add(r)
@@ -1275,7 +1275,7 @@ class Menu(Gtk.ApplicationWindow):
     def quick_view(self):
         panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         panel.get_style_context().add_class("quick")
-        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin=28)
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin=20)
         top = Gtk.Box()
         top.pack_start(label("Quick panel", "title", wrap=False), False, False, 0)
         clock, date = label("", "clock", xalign=1.0, wrap=False), label("", "date", xalign=1.0, wrap=False)
@@ -1376,8 +1376,8 @@ class Menu(Gtk.ApplicationWindow):
         box.set_spacing(10)
         self.settings_stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
         side = Gtk.StackSidebar(stack=self.settings_stack)
-        side.set_size_request(260, -1)
-        body = Gtk.Box(spacing=28, margin_start=48, margin_end=32, margin_bottom=24)
+        side.set_size_request(230, -1)
+        body = Gtk.Box(spacing=18, margin_start=32, margin_end=20, margin_bottom=14)
         body.pack_start(side, False, False, 0)
         body.pack_start(self.settings_stack, True, True, 0)
         box.pack_start(body, True, True, 0)
@@ -1396,9 +1396,6 @@ class Menu(Gtk.ApplicationWindow):
         return box
 
     def refresh_page(self):
-        # Display shows the picture's edges: a gold frame around the whole menu
-        ctx = self.views.get_style_context()
-        (ctx.add_class if self.settings_stack.get_visible_child_name() == "display" else ctx.remove_class)("edges")
         fn = self.refreshers.get(self.settings_stack.get_visible_child_name())
         if fn:
             fn()
@@ -1678,16 +1675,8 @@ class Menu(Gtk.ApplicationWindow):
     # Display
     def page_display(self):
         p = Page("Display", "For TVs and projectors.")
-        p.add(row(button("Automatic", lambda: in_background(lambda: (run("xrandr", "--auto"), run(OVERSCAN)),
-                                                            lambda _r: self.after_screen_change())),
+        p.add(row(button("Automatic", lambda: spawn("xrandr", "--auto")),
                   button("Same picture on every screen", self.mirror)))
-        if os.access(OVERSCAN, os.X_OK):
-            p.add(label("Picture size", "section"))
-            p.add(label("The gold frame around this menu marks the edges of the picture. If part of it is cut off "
-                        "(many TVs do that), look first in the TV's own menu for Just Scan, Screen Fit, Full Pixel "
-                        "or Overscan off. If it has none, make the picture smaller here until all four sides show.",
-                        "hint"))
-            self.overscan_rows = p.add(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8))
         if os.path.isdir(WALLPAPERS) and os.access(WALLPAPER_SET, os.X_OK):
             p.add(label("Wallpaper", "section"))
             self.wall_every = Gtk.ComboBoxText()
@@ -1722,44 +1711,8 @@ class Menu(Gtk.ApplicationWindow):
         return p
 
     def refresh_display(self):
-        if hasattr(self, "overscan_rows"):
-            in_background(lambda: run(OVERSCAN, "--status", timeout=10), self.show_overscan)
         if hasattr(self, "wall_buttons"):
             self.refresh_wallpapers()
-
-    def show_overscan(self, res):
-        """One row per connected screen: how much smaller its picture is, 0 to 15%."""
-        ok, out = res
-        clear(self.overscan_rows)
-        screens = [ln.split("=", 1) for ln in out.splitlines() if ok and "=" in ln]
-        for name, pct in screens:
-            sc = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 15, 1)
-            sc.set_digits(0)
-            sc.set_value(int(pct) if pct.isdigit() else 0)
-            sc.set_size_request(320, -1)
-            sc.connect("format-value", lambda _s, v: f"{int(v)} %")
-            for v in (0, 5, 10, 15):
-                sc.add_mark(v, Gtk.PositionType.BOTTOM, None)
-            self.overscan_rows.pack_start(row(
-                label(name if len(screens) > 1 else "Smaller by", wrap=False), sc,
-                button("Apply", lambda n=name, s=sc: self.set_overscan(n, int(s.get_value()))),
-                button("Full size", lambda n=name, s=sc: (s.set_value(0), self.set_overscan(n, 0)))), False, False, 0)
-        if not screens:
-            self.overscan_rows.pack_start(label("No screen found.", "hint"), False, False, 0)
-        self.overscan_rows.show_all()
-
-    def set_overscan(self, name, pct):
-        def done(res):
-            ok, out = res
-            if ok:
-                self.after_screen_change()
-            else:
-                self.message(out or "It didn't work.", error=True)
-        in_background(lambda: run(OVERSCAN, name, str(pct), timeout=20), done)
-
-    def after_screen_change(self):
-        """The screen changed size: fill it again once X has settled, and draw the wallpaper for it."""
-        GLib.timeout_add(1200, lambda: (self.place(True), spawn(WALLPAPER_SET), False)[-1])
 
     def refresh_wallpapers(self):
         ok, out = run(WALLPAPER_SET, "--status", timeout=5)

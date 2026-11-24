@@ -24,7 +24,6 @@ MENU = "/usr/bin/carino-menu"
 I18N = "/usr/share/carino-kiosk/i18n"
 SUPPORT = "/usr/bin/carino-support"
 CHECKIN = "/usr/libexec/carino-checkin"
-OVERSCAN = "/usr/libexec/carino-overscan"
 WALLPAPER = "/usr/libexec/carino-wallpaper"
 STATE = "/var/lib/carino-support"
 KIOSK_RD = "/var/home/kiosk/.var/app/com.rustdesk.RustDesk/config/rustdesk"
@@ -369,71 +368,6 @@ class Wallpaper(unittest.TestCase):
         self.assertEqual(self.wall("--every", "5")[0], 0)
         self.assertIn("every=5", self.wall("--status")[1])
         self.assertNotEqual(self.wall("--every", "soon")[0], 0)
-
-
-class Overscan(unittest.TestCase):
-    """Settings › Display › Picture size (carino-overscan), with a stand-in xrandr that records its calls."""
-    QUERY = ("Screen 0: minimum 8 x 8, current 1920 x 1080, maximum 32767 x 32767\n"
-             "HDMI-1 connected primary 1920x1080+0+0 (normal left inverted right) 509mm x 286mm\n"
-             "   1920x1080     60.00*+  50.00\n   1280x720      60.00\n"
-             "DP-1 disconnected (normal left inverted right)\n")
-
-    def setUp(self):
-        self.tmp = tempfile.mkdtemp()
-        self.bin = os.path.join(self.tmp, "bin")
-        os.makedirs(self.bin)
-        fake_bin(self.bin, "xrandr", f'case "$1" in --query) cat {self.tmp}/query ;; --prop) cat {self.tmp}/prop ;; '
-                                     f'*) echo "$*" >> {self.tmp}/calls ;; esac')
-        with open(os.path.join(self.tmp, "query"), "w") as f:
-            f.write(self.QUERY)
-        self.prop("")
-        self.env = dict(os.environ, PATH=self.bin + ":" + os.environ["PATH"], HOME=self.tmp,
-                        XDG_CONFIG_HOME=os.path.join(self.tmp, "cfg"))
-
-    def tearDown(self):
-        shutil.rmtree(self.tmp)
-
-    def prop(self, extra):
-        with open(os.path.join(self.tmp, "prop"), "w") as f:
-            f.write("HDMI-1 connected primary 1920x1080+0+0\n\tEDID: \n\t\t00ff\n" + extra +
-                    "   1920x1080     60.00*+\nDP-1 disconnected\n")
-
-    def calls(self):
-        try:
-            with open(os.path.join(self.tmp, "calls")) as f:
-                return f.read().splitlines()
-        except OSError:
-            return []
-
-    def os(self, *a):
-        return sh(OVERSCAN, *a, env=self.env)
-
-    def test_frame_when_no_underscan(self):
-        # Intel: the whole screen scaled down, and the middle marked as the screen (an even frame)
-        self.assertEqual(self.os("HDMI-1", "5")[0], 0)
-        self.assertEqual(self.calls()[-2:], ["--output HDMI-1 --transform 1.052632,0,0,0,1.052632,0,0,0,1",
-                                             "--setmonitor carino-HDMI-1 1920/483x1080/271+51+28 HDMI-1"])
-        self.assertEqual(self.os("--status")[1].strip(), "HDMI-1=5")
-        self.os()                                           # what the session runs: the same again
-        self.assertEqual(self.calls()[-3:], ["--delmonitor carino-HDMI-1"] + self.calls()[1:3])
-        self.os("HDMI-1", "0")
-        self.assertEqual(self.calls()[-2:], ["--delmonitor carino-HDMI-1", "--output HDMI-1 --transform none"])
-
-    def test_underscan_when_the_driver_has_it(self):
-        self.prop("\tunderscan: off \n\t\tsupported: off, on, auto\n\tunderscan hborder: 0 \n")
-        self.assertEqual(self.os("HDMI-1", "10")[0], 0)
-        self.assertEqual(self.calls()[-2:], ["--output HDMI-1 --transform none",
-                         "--output HDMI-1 --set underscan on --set underscan hborder 96 --set underscan vborder 54"])
-        self.os("HDMI-1", "0")
-        self.assertEqual(self.calls()[-1], "--output HDMI-1 --set underscan off")
-
-    def test_refuses_nonsense(self):
-        self.assertNotEqual(self.os("HDMI-1", "16")[0], 0)
-        self.assertNotEqual(self.os("HDMI-1", "five")[0], 0)
-        self.assertNotEqual(self.os("DP-1", "5")[0], 0)      # not connected
-        self.assertEqual(self.calls(), [])
-        self.assertEqual(self.os("HDMI-1", "08")[0], 0)      # not octal
-        self.assertEqual(self.os("--status")[1].strip(), "HDMI-1=8")
 
 
 class MenuKey(unittest.TestCase):
