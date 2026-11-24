@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# carino-connect — SSH into a customer machine as carino-support, over Carino's support VPN
+# (docs/REMOTE-SUPPORT.md › Giving support). Runs on a support workstation that holds the CA.
+#
+#   carino-connect MACHINE [COMMAND…]
+#
+# MACHINE is its support-VPN address (the machine's page in licence.carino.systems/admin, Remote
+# access) or its VPN name (acme-meeting-room, or the full acme-meeting-room.mesh.carino.systems).
+# When your SSH key has no support certificate, or it has expired, signs one valid for 8 hours with
+# the CA (~/.config/carino-support/ssh-ca) first. CARINO_SSH_KEY and CARINO_SSH_CA change the paths.
+set -euo pipefail
+
+KEY=${CARINO_SSH_KEY:-$HOME/.ssh/id_ed25519}
+CA=${CARINO_SSH_CA:-$HOME/.config/carino-support/ssh-ca}
+CERT=$KEY-cert.pub
+DOMAIN=mesh.carino.systems
+
+if [[ $# -lt 1 || $1 == -h || $1 == --help ]]; then
+  sed -n '4,10p' "$0" | sed 's/^# \{0,1\}//'
+  exit 2
+fi
+target=$1
+shift
+[[ -f $KEY.pub ]] || { echo "carino-connect: no SSH key at $KEY (make one: ssh-keygen -t ed25519)" >&2; exit 1; }
+
+# A name without a dot that isn't an address is a VPN name.
+if [[ $target != *.* && $target != *:* ]]; then
+  target=$target.$DOMAIN
+fi
+
+cert_valid() {   # the certificate exists, is for this key and carino-support, and lasts 10 more minutes
+  local info until
+  [[ -f $CERT ]] || return 1
+  info=$(ssh-keygen -L -f "$CERT" 2>/dev/null) || return 1
+  grep -qx '[[:space:]]*carino-support' <<<"$info" || return 1
+  until=$(sed -n 's/.*Valid: from [^ ]* to \([0-9T:-]*\).*/\1/p' <<<"$info")
+  [[ -n $until ]] || return 1
+  (( $(date -d "$until" +%s) > $(date +%s) + 600 ))
+}
+
+if ! cert_valid; then
+  [[ -f $CA ]] || { echo "carino-connect: no support CA at $CA: sign on the machine that has it" >&2; exit 1; }
+  echo "Signing a support certificate for $KEY.pub (8 hours)…" >&2
+  ssh-keygen -q -s "$CA" -I "$USER-$(date +%F)" -n carino-support -V +8h "$KEY.pub"
+fi
+
+exec ssh -i "$KEY" -o CertificateFile="$CERT" "carino-support@$target" "$@"

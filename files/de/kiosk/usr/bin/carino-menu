@@ -529,6 +529,12 @@ def remote_mode():
     return kv(f"{STATE}/mode").get("mode", "none")
 
 
+def format_key(text):
+    """A licence key as it is typed or pasted, in capitals with a dash every four: CARI-XXXX-XXXX-XXXX-XXXX."""
+    raw = re.sub(r"[^0-9A-Z]", "", text.upper())[:20]
+    return "-".join(raw[i:i + 4] for i in range(0, len(raw), 4))
+
+
 NAMELESS = "(null)"   # what PipeWire shows for a card it described before the card was ready
 
 
@@ -1455,6 +1461,9 @@ class Menu(Gtk.ApplicationWindow):
         # entering a licence (shown while there is none)
         self.enter_box = p.add(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8))
         self.key_entry = Gtk.Entry(placeholder_text="CARI-XXXX-XXXX-XXXX-XXXX", width_chars=30)
+        # Capitals and the dashes by themselves, as it is typed or pasted.
+        self.key_entry.set_input_hints(Gtk.InputHints.UPPERCASE_CHARS | Gtk.InputHints.NO_SPELLCHECK)
+        self.key_entry.connect("changed", lambda e: GLib.idle_add(self.tidy_key))
         self.enter_box.pack_start(row(self.key_entry, button("Activate", self.activate)), False, False, 0)
         self.decline_row = row(button("Continue without a licence", self.decline))
         self.enter_box.pack_start(self.decline_row, False, False, 0)
@@ -1497,6 +1506,23 @@ class Menu(Gtk.ApplicationWindow):
             "under the licences of each package.", "hint"))
         self.refreshers["licence"] = self.refresh_licence
         return p
+
+    def tidy_key(self):
+        e = self.key_entry
+        text, pos = e.get_text(), e.get_position()
+        new = format_key(text)
+        if new != text:
+            # Keep the cursor after the same letter or digit it was after.
+            n = sum(ch.isalnum() for ch in text[:pos])
+            at = len(new)
+            for i, ch in enumerate(new):
+                if n == 0:
+                    at = i
+                    break
+                n -= ch.isalnum()
+            e.set_text(new)
+            e.set_position(at)
+        return False
 
     def refresh_licence(self):
         lic = licence()

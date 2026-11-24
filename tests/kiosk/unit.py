@@ -230,6 +230,7 @@ class Support(unittest.TestCase):
         with open(os.path.join(KIOSK_RD, "RustDesk.toml"), "w") as f:
             f.write("id = '987654321'\nsalt = 'x'\n\n[keys_confirmed]\n")
         shutil.chown(KIOSK_RD, "kiosk", "kiosk")
+        shutil.chown("/var/home/kiosk", "kiosk", "kiosk")   # as on a device: its home is its own
 
     def tearDown(self):
         sh(SUPPORT, "remote", "none")
@@ -277,10 +278,37 @@ class Support(unittest.TestCase):
         self.assertNotIn("password", open(os.path.join(KIOSK_RD, "RustDesk.toml")).read())
         self.assertNotIn("rustdesk_password", json.loads(sh(CHECKIN, "--print")[1]))
 
+    def test_rustdesk_id_encrypted(self):
+        # RustDesk 1.2+ keeps the ID encrypted (enc_id): carino-checkin asks RustDesk (--get-id), as the
+        # kiosk account, and keeps the answer for when RustDesk can't be asked.
+        with open(os.path.join(KIOSK_RD, "RustDesk.toml"), "w") as f:
+            f.write("enc_id = '00abcdef'\nsalt = 'x'\n")
+        fake = "/usr/local/bin/flatpak"
+        with open(fake, "w") as f:
+            f.write('#!/bin/sh\n[ "$(id -un)" = kiosk ] || exit 1\n'
+                    'case "$*" in *--get-id*) echo "[INFO] starting"; echo 123456789 ;; esac\n')
+        os.chmod(fake, 0o755)
+        try:
+            self.assertEqual(sh(CHECKIN, "--rustdesk-id")[1].strip(), "123456789")
+            self.assertEqual(json.loads(sh(CHECKIN, "--print")[1]).get("rustdesk_id"), "123456789")
+        finally:
+            os.remove(fake)
+        self.assertEqual(sh(CHECKIN, "--rustdesk-id")[1].strip(), "123456789")   # kept from before
+        os.remove(os.path.join(STATE, "rustdesk-id"))
+
     def test_logs_arguments(self):
         self.assertNotEqual(sh(SUPPORT, "logs", "everything")[0], 0)
         self.assertNotEqual(sh(SUPPORT, "logs", "problems", "99999")[0], 0)
         self.assertNotEqual(sh(SUPPORT, "logs", "problems", "-5")[0], 0)
+
+
+class LicenceKey(unittest.TestCase):
+    def test_capitals_and_dashes(self):
+        self.assertEqual(M.format_key("cari"), "CARI")
+        self.assertEqual(M.format_key("carix"), "CARI-X")
+        self.assertEqual(M.format_key(" cari abcd-efgh_ijkl mnpq extra"), "CARI-ABCD-EFGH-IJKL-MNPQ")
+        self.assertEqual(M.format_key("CARI-"), "CARI")
+        self.assertEqual(M.format_key(""), "")
 
 
 class Wallpaper(unittest.TestCase):

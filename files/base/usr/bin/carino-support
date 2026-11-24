@@ -346,12 +346,14 @@ Both can be turned off at any time in Settings › Remote support."
     systemctl enable --now carino-checkin.timer >/dev/null 2>&1 || true
     # RustDesk makes its ID when it first starts (the kiosk session starts it within seconds; on a
     # desktop, when someone opens it): wait a little for it, so the first check-in carries it.
-    for _ in $(seq 30); do
-      grep -qs "^id *= *'[0-9]" /var/home/*/.var/app/"$RUSTDESK_ID"/config/rustdesk/RustDesk.toml && break
-      sleep 2
+    # (RustDesk 1.2+ keeps the ID encrypted in its settings: carino-checkin asks RustDesk for it.)
+    rid=""
+    for _ in $(seq 12); do
+      rid=$(/usr/libexec/carino-checkin --rustdesk-id 2>/dev/null) && break
+      sleep 5
     done
     /usr/libexec/carino-checkin >/dev/null 2>&1 || echo "First check-in didn't go through; it retries daily."
-    if ! grep -qs "^id *= *'[0-9]" /var/home/*/.var/app/"$RUSTDESK_ID"/config/rustdesk/RustDesk.toml; then
+    if [[ -z $rid ]]; then
       # No RustDesk ID yet: check in again later instead of waiting for tomorrow.
       systemd-run --quiet --on-active=10min --unit=carino-checkin-soon /usr/libexec/carino-checkin >/dev/null 2>&1 || true
     fi

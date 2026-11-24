@@ -14,6 +14,7 @@ The answer is the licence's state, kept in /var/lib/carino-support/licence for t
 
     carino-checkin           send, and save the answer
     carino-checkin --print   show what would be sent, send nothing
+    carino-checkin --rustdesk-id   print this machine's RustDesk ID (nothing when RustDesk has none yet)
 """
 import glob
 import json
@@ -64,6 +65,51 @@ def run_json(*cmd):
         return None
 
 
+RUSTDESK_TOML = "/var/home/*/.var/app/com.rustdesk.RustDesk/config/rustdesk/RustDesk.toml"
+
+
+def rustdesk_id():
+    """This machine's RustDesk ID. Old RustDesk keeps it in RustDesk.toml as id = '…'; RustDesk 1.2 and
+    later keep it encrypted (enc_id), so RustDesk itself is asked (--get-id), as the account that runs it.
+    The last one found is kept in STATE/rustdesk-id, for when RustDesk can't be asked."""
+    import pwd
+    found = ""
+    for f in sorted(glob.glob(RUSTDESK_TOML)):
+        m = re.search(r"^id\s*=\s*'(\d{6,12})'", read(f), re.M)
+        if m:
+            found = m.group(1)
+            break
+    for f in sorted(glob.glob(RUSTDESK_TOML)) if not found else ():
+        try:
+            st = os.stat(f.split("/.var/")[0])
+            user = pwd.getpwuid(st.st_uid).pw_name
+        except (OSError, KeyError):
+            continue
+        env = [f"HOME={pwd.getpwuid(st.st_uid).pw_dir}"]
+        if os.path.isdir(f"/run/user/{st.st_uid}"):
+            env += [f"XDG_RUNTIME_DIR=/run/user/{st.st_uid}",
+                    f"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{st.st_uid}/bus"]
+        cmd = ["flatpak", "run", "--command=rustdesk", "com.rustdesk.RustDesk", "--get-id"]
+        if os.getuid() == 0 and st.st_uid != 0:
+            cmd = ["runuser", "-u", user, "--", "env", *env] + cmd
+        try:
+            out = subprocess.run(cmd, capture_output=True, text=True, timeout=60).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        m = re.search(r"^\s*(\d{6,12})\s*$", out, re.M)
+        if m:
+            found = m.group(1)
+            break
+    saved = f"{STATE}/rustdesk-id"
+    if found and found != read(saved) and os.getuid() == 0:
+        try:
+            with open(saved, "w") as fh:
+                fh.write(found + "\n")
+        except OSError:
+            pass
+    return found or read(saved)
+
+
 def host_data():
     osr = kv("/usr/lib/os-release")
     data = {"v": 1, "host": socket.gethostname().split(".")[0], "os": osr.get("PRETTY_NAME", ""),
@@ -111,11 +157,9 @@ def host_data():
             break
     resolv = read("/run/systemd/resolve/resolv.conf") or read("/etc/resolv.conf")
     data["dns"] = [m for m in re.findall(r"^nameserver\s+(\S+)", resolv, re.M) if not m.startswith("127.")]
-    for f in glob.glob("/var/home/*/.var/app/com.rustdesk.RustDesk/config/rustdesk/RustDesk.toml"):
-        m = re.search(r"^id\s*=\s*'(\d+)'", read(f), re.M)
-        if m:
-            data["rustdesk_id"] = m.group(1)
-            break
+    rid = rustdesk_id()
+    if rid:
+        data["rustdesk_id"] = rid
     data["remote_mode"] = kv(f"{STATE}/mode").get("mode", "none")
     pw = read(f"{STATE}/rustdesk-password")
     if pw and data["remote_mode"] == "carino":
@@ -208,6 +252,11 @@ def save_licence(answer):
 
 
 def main():
+    if "--rustdesk-id" in sys.argv:
+        rid = rustdesk_id()
+        if rid:
+            print(rid)
+        return 0 if rid else 1
     data = host_data()
     if "--print" in sys.argv:
         shown = dict(data, **({"rustdesk_password": "(set)"} if data.get("rustdesk_password") else {}))

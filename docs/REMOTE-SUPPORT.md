@@ -90,16 +90,34 @@ on the Beelink.
 
 ## Giving support
 
-Sign a certificate for your own SSH key, valid for a few hours (the CA's private key stays on the
-machine that signs, see below):
+The machine's page in licence.carino.systems/admin (Remote access) has everything: its RustDesk ID
+and password, its support-VPN address, a **Connect with RustDesk** button and the SSH command.
+
+**SSH**, from a workstation on the VPN that holds the CA (`~/.config/carino-support/ssh-ca`):
+
+```bash
+tools/carino-connect 100.64.0.4            # or its VPN name: carino-connect acme-meeting-room
+```
+
+`tools/carino-connect` signs a certificate for your SSH key valid for 8 hours when you have none or it
+expired, then runs `ssh carino-support@MACHINE`. By hand, that is:
 
 ```bash
 ssh-keygen -s ~/.config/carino-support/ssh-ca -I "$USER-$(date +%F)" -n carino-support -V +8h ~/.ssh/id_ed25519.pub
 ssh carino-support@acme-meeting-room.mesh.carino.systems
 ```
 
-RustDesk: the machine's page in licence.carino.systems/admin (Remote access) has its RustDesk ID and
-password. Every machine makes its own random password when it enters Carino mode (activating a
+**RustDesk:** install the RustDesk client once and point it at Carino's server (Settings › Network:
+ID server and relay `rus.carino.systems`, key from `/var/srv/rustdesk/id_ed25519.pub` on the Beelink).
+Then the button on the machine's page opens it (`rustdesk://connection/new/ID?password=…`) and it
+connects without anyone at the screen. Or type the ID and password into RustDesk by hand.
+
+The RustDesk ID: RustDesk 1.2 and later keep it encrypted in their settings (`enc_id`), so
+`carino-checkin` asks RustDesk itself (`rustdesk --get-id`, as the account that runs it) and keeps the
+last one in `/var/lib/carino-support/rustdesk-id`. `sudo /usr/libexec/carino-checkin --rustdesk-id`
+prints it.
+
+The RustDesk password: every machine makes its own random one when it enters Carino mode (activating a
 licence does that, after the person agreed to unattended access): 16 letters and digits, kept
 root-only in `/var/lib/carino-support/rustdesk-password`, written into RustDesk's own settings
 (`RustDesk.toml` of the accounts that run it, never `/etc/skel`) and sent with the daily check-in.
