@@ -8,11 +8,11 @@
 #   carino-overscan OUTPUT PERCENT   shrink OUTPUT's picture by PERCENT (0-15; 0: full size), apply, save
 #   carino-overscan --status         OUTPUT=PERCENT for each connected screen
 #
-# How: with the driver's own underscan when it has one (AMD, Radeon, NVIDIA's open driver): the
-# graphics card draws the picture smaller and nothing else changes. Otherwise with a RandR transform
-# that scales the whole screen down and centres it (Intel): full-screen apps fit too, but X makes the
-# desktop a little larger than the screen, so a maximized window can reach slightly into the right
-# and bottom edges; carino-menu and Glance size themselves to the visible part.
+# The picture gets an even black frame on all four sides. How: with the driver's own underscan when
+# it has one (AMD, Radeon, NVIDIA's open driver): the graphics card draws the picture smaller and
+# nothing else changes. Otherwise (Intel) the whole screen is scaled down with a RandR transform and
+# a RandR monitor (xrandr --setmonitor carino-OUTPUT) marks the centred part as the screen: windows,
+# full-screen apps, the menu and the wallpaper stay inside it, and the rest is the black frame.
 # Saved per account in ~/.config/carino-kiosk/overscan (OUTPUT=PERCENT).
 set -u
 
@@ -38,11 +38,19 @@ has_underscan() {   # the driver offers "underscan" for this output
     END { exit !found }'
 }
 
+mm_of() {   # the output's physical size in mm (0 0 when the screen doesn't say)
+  xrandr --query 2>/dev/null | awk -v o="$1" '
+    $1 == o { for (i = 3; i < NF; i++) if ($i ~ /^[0-9]+mm$/ && $(i + 1) == "x") { print $i + 0, $(i + 2) + 0; exit } }
+    END { }' | grep . || echo "0 0"
+}
+
 apply() {   # apply OUTPUT PERCENT
-  local out=$1 pct=$2 w h s tx ty
+  local out=$1 pct=$2 w h s mx my mmw mmh
   read -r w h < <(mode_of "$out") || return 0
   [[ ${w:-} =~ ^[0-9]+$ && ${h:-} =~ ^[0-9]+$ ]] || return 0
+  xrandr --delmonitor "carino-$out" >/dev/null 2>&1   # the frame of an earlier size, if any
   if has_underscan "$out"; then
+    xrandr --output "$out" --transform none
     if (( pct == 0 )); then
       xrandr --output "$out" --set underscan off
     else
@@ -58,11 +66,19 @@ apply() {   # apply OUTPUT PERCENT
     xrandr --output "$out" --transform none
     return
   fi
-  # Screen pixel -> desktop pixel: scale s = 100/(100-pct), shifted so the desktop sits in the middle.
+  # The desktop becomes s = 100/(100-pct) times the mode and is shown whole, scaled down to the
+  # screen; the mode-sized part in its middle is the screen people use, the border around it the frame.
   s=$(awk -v p="$pct" 'BEGIN { printf "%.6f", 100 / (100 - p) }')
-  tx=$(awk -v s="$s" -v w="$w" 'BEGIN { printf "%.3f", -(s - 1) * w / 2 }')
-  ty=$(awk -v s="$s" -v h="$h" 'BEGIN { printf "%.3f", -(s - 1) * h / 2 }')
-  xrandr --output "$out" --transform "$s,0,$tx,0,$s,$ty,0,0,1"
+  mx=$(awk -v s="$s" -v w="$w" 'BEGIN { printf "%.0f", (s - 1) * w / 2 }')
+  my=$(awk -v s="$s" -v h="$h" 'BEGIN { printf "%.0f", (s - 1) * h / 2 }')
+  read -r mmw mmh < <(mm_of "$out")
+  if (( mmw > 0 && mmh > 0 )); then
+    mmw=$(( mmw * (100 - pct) / 100 )) mmh=$(( mmh * (100 - pct) / 100 ))
+  else
+    mmw=$(( w * 26 / 100 )) mmh=$(( h * 26 / 100 ))   # about 96 dpi
+  fi
+  xrandr --output "$out" --transform "$s,0,0,0,$s,0,0,0,1" &&
+    xrandr --setmonitor "carino-$out" "$w/${mmw}x$h/$mmh+$mx+$my" "$out"
 }
 
 case ${1:-} in

@@ -372,7 +372,7 @@ class Wallpaper(unittest.TestCase):
 class Overscan(unittest.TestCase):
     """Settings › Display › Picture size (carino-overscan), with a stand-in xrandr that records its calls."""
     QUERY = ("Screen 0: minimum 8 x 8, current 1920 x 1080, maximum 32767 x 32767\n"
-             "HDMI-1 connected primary 1920x1080+0+0 (normal left inverted right) 0mm x 0mm\n"
+             "HDMI-1 connected primary 1920x1080+0+0 (normal left inverted right) 509mm x 286mm\n"
              "   1920x1080     60.00*+  50.00\n   1280x720      60.00\n"
              "DP-1 disconnected (normal left inverted right)\n")
 
@@ -406,20 +406,22 @@ class Overscan(unittest.TestCase):
     def os(self, *a):
         return sh(OVERSCAN, *a, env=self.env)
 
-    def test_transform_when_no_underscan(self):
+    def test_frame_when_no_underscan(self):
+        # Intel: the whole screen scaled down, and the middle marked as the screen (an even frame)
         self.assertEqual(self.os("HDMI-1", "5")[0], 0)
-        self.assertEqual(self.calls()[-1], "--output HDMI-1 --transform 1.052632,0,-50.527,0,1.052632,-28.421,0,0,1")
+        self.assertEqual(self.calls()[-2:], ["--output HDMI-1 --transform 1.052632,0,0,0,1.052632,0,0,0,1",
+                                             "--setmonitor carino-HDMI-1 1920/483x1080/271+51+28 HDMI-1"])
         self.assertEqual(self.os("--status")[1].strip(), "HDMI-1=5")
         self.os()                                           # what the session runs: the same again
-        self.assertEqual(self.calls()[-1], self.calls()[-2])
+        self.assertEqual(self.calls()[-3:], ["--delmonitor carino-HDMI-1"] + self.calls()[1:3])
         self.os("HDMI-1", "0")
-        self.assertEqual(self.calls()[-1], "--output HDMI-1 --transform none")
+        self.assertEqual(self.calls()[-2:], ["--delmonitor carino-HDMI-1", "--output HDMI-1 --transform none"])
 
     def test_underscan_when_the_driver_has_it(self):
         self.prop("\tunderscan: off \n\t\tsupported: off, on, auto\n\tunderscan hborder: 0 \n")
         self.assertEqual(self.os("HDMI-1", "10")[0], 0)
-        self.assertEqual(self.calls()[-1],
-                         "--output HDMI-1 --set underscan on --set underscan hborder 96 --set underscan vborder 54")
+        self.assertEqual(self.calls()[-2:], ["--output HDMI-1 --transform none",
+                         "--output HDMI-1 --set underscan on --set underscan hborder 96 --set underscan vborder 54"])
         self.os("HDMI-1", "0")
         self.assertEqual(self.calls()[-1], "--output HDMI-1 --set underscan off")
 
@@ -430,12 +432,6 @@ class Overscan(unittest.TestCase):
         self.assertEqual(self.calls(), [])
         self.assertEqual(self.os("HDMI-1", "08")[0], 0)      # not octal
         self.assertEqual(self.os("--status")[1].strip(), "HDMI-1=8")
-
-    def test_menu_sees_the_visible_part(self):
-        q = self.QUERY.replace("connected primary 1920x1080+0+0", "connected primary 2021x1137+0+0")
-        self.assertEqual(M.visible_size(0, 0, 2021, 1137, q), (1920, 1080))
-        self.assertEqual(M.visible_size(0, 0, 1920, 1080, self.QUERY), (1920, 1080))
-        self.assertEqual(M.visible_size(1920, 0, 1280, 720, self.QUERY), (1280, 720))   # another screen: as is
 
 
 class StartScreen(unittest.TestCase):

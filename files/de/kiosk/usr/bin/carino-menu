@@ -787,33 +787,16 @@ def device_status():
     return rows
 
 
-def visible_size(x, y, width, height, query=None):
-    """The part of a screen people see. When Picture size shrinks a screen with a transform (carino-overscan,
-    Intel), X reports it larger than its mode: the visible desktop is the mode's size from its corner."""
-    if query is None:
-        ok, query = run("xrandr", "--query", timeout=5)
-        if not ok:
-            return width, height
-    here = False
-    for line in query.splitlines():
-        if not line[:1].isspace():
-            m = re.search(r" connected (?:primary )?(\d+)x(\d+)\+(\d+)\+(\d+)", line)
-            here = bool(m) and (int(m.group(3)), int(m.group(4))) == (x, y)
-        elif here and "*" in line:
-            mw, mh = (int(v) for v in re.match(r"\s*(\d+)x(\d+)", line).groups())
-            return min(width, mw), min(height, mh)
-    return width, height
-
-
 def screen_area(win=None):
-    """(x, y, width, height) of the screen the menu is on, as people see it."""
+    """(x, y, width, height) of the screen the menu is on. With Picture size on an Intel screen that is the
+    part inside the frame (carino-overscan marks it as the screen with xrandr --setmonitor)."""
     disp = Gdk.Display.get_default()
     mon = None
     if win is not None and win.get_window() is not None:
         mon = disp.get_monitor_at_window(win.get_window())
     mon = mon or disp.get_primary_monitor() or disp.get_monitor(0)
     g = mon.get_geometry()
-    return (g.x, g.y, *visible_size(g.x, g.y, g.width, g.height))
+    return g.x, g.y, g.width, g.height
 
 
 class SoundControls(Gtk.Grid):

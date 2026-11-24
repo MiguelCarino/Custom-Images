@@ -3,7 +3,7 @@
 ## What the images show
 
 - **Boot:** Plymouth theme `carino` (`files/base/usr/share/plymouth/themes/carino/`): the gold C and
-  "CARINO SYSTEMS" on `#14110a`, with Fedora's spinner animation below (plain artwork from
+  "CARINO SYSTEMS" on black, with Fedora's spinner animation below (plain artwork from
   `plymouth-theme-spinner`, copied in at build time). `carino-boot-splash` makes it the default and
   rebuilds the initramfs; the base layer adds the `rhgb quiet` kernel arguments.
 - **Kiosk menu › Licence:** the notice Fedora asks for (below).
@@ -30,11 +30,12 @@
 - **Picture size (kiosk, Settings › Display):** for TVs that crop the picture's edges (overscan). While
   the Display page is open the menu has a gold frame at its edges; making the picture 0 to 15% smaller
   until all four sides show is `carino-overscan OUTPUT PERCENT`, saved per screen and re-applied at
-  login and when a screen changes. It uses the driver's `underscan` where there is one (AMD, Radeon,
-  NVIDIA's open driver), else a RandR transform (Intel): there X makes the desktop slightly larger than
-  the screen, so a maximized window can reach a little into the right and bottom edges, while the menu
-  and Glance size themselves to the visible part. The TV's own setting (Just Scan, Screen Fit, Full
-  Pixel, Overscan off) is better when it has one, and the page says so first.
+  login and when a screen changes. The picture gets an even black frame on all four sides: through the
+  driver's `underscan` where there is one (AMD, Radeon, NVIDIA's open driver), else (Intel) by scaling
+  the whole screen down with a RandR transform and marking its centred part as the screen
+  (`xrandr --setmonitor carino-OUTPUT`), so windows, full-screen apps, the menu and the wallpaper stay
+  inside the frame. The TV's own setting (Just Scan, Screen Fit, Full Pixel, Overscan off) is better
+  when it has one, and the page says so first.
 - **Quick panel (kiosk):** during a call (a Zoom meeting window) the Windows key opens a strip at the
   right edge instead of Start, so the call stays in view: volume, microphone and sound mute, network,
   Start, and Leave the call (closes the call's window; the app asks leave or end).
