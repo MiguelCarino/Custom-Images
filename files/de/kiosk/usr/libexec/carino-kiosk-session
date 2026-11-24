@@ -123,6 +123,8 @@ while :; do
     openbox --config-file "$RC" &
     wm_pid=$!
     sleep 1 # let it take over the screen before anything opens a window
+    # The menu, built and hidden, so the Windows key shows it at once (it does nothing if it runs).
+    carino-menu --background >/dev/null 2>&1 &
   fi
 
   check_sound

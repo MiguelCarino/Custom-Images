@@ -7,6 +7,10 @@ device's state on the right (network, speaker, microphone, remote support with t
 each opening its Settings page), then Log out, Suspend, Restart and Shut down. During a call the
 Windows key opens the quick panel instead: a strip at the right edge (volume, mute, Start, leave the
 call) that leaves the call in view. `carino-menu --glance` is the idle screen (Glance class).
+
+It runs all session long: the session starts it hidden (`carino-menu --background`) and the Windows key
+runs /usr/libexec/carino-menu-key, which only signals it (SIGUSR1: show or hide), so a key press
+starts no Python.
 Settings: About this device (the mark, its name and everything about it), Network (every
 interface, cable and Wi-Fi alike, its connection type and settings), Date and time, Sound and
 camera, Display, Language, Keyboard, Licence and support, Updates, Logs. Each page is simple first; "Show
@@ -712,6 +716,9 @@ def hidden_outputs():
     return found
 
 
+_RID = {"id": "", "asked": -1e9}
+
+
 def rustdesk_id(ask=True):
     """This device's RustDesk ID: what the last check-in found (STATE/rustdesk-id), else RustDesk itself
     (--get-id; RustDesk 1.2+ keeps it encrypted in its settings). "" when there is none yet."""
@@ -723,9 +730,14 @@ def rustdesk_id(ask=True):
         pass
     if not ask:
         return ""
+    # Asking RustDesk starts a whole Flatpak: once found, keep it; otherwise ask again only every few minutes.
+    if _RID["id"] or time.monotonic() - _RID["asked"] < 300:
+        return _RID["id"]
+    _RID["asked"] = time.monotonic()
     ok, out = run("flatpak", "run", "--command=rustdesk", RUSTDESK, "--get-id", timeout=30)
     m = re.search(r"^\s*(\d{6,12})\s*$", out, re.M) if ok else None
-    return m.group(1) if m else ""
+    _RID["id"] = m.group(1) if m else ""
+    return _RID["id"]
 
 
 def spaced_id(rid):
@@ -2264,7 +2276,7 @@ class Glance(Gtk.Window):
 
     def wake(self, *_a):
         self.destroy()
-        spawn(sys.argv[0])   # Start
+        spawn("/usr/libexec/carino-menu-key")   # Start (signals the running menu)
         return True
 
 
@@ -2305,9 +2317,10 @@ def running_menu():
 class App(Gtk.Application):
     """A second launch (the Windows key again) signals the first, which shows or hides. No D-Bus needed."""
 
-    def __init__(self):
+    def __init__(self, background=False):
         super().__init__(application_id="systems.carino.Menu", flags=Gio.ApplicationFlags.NON_UNIQUE)
         self.win = None
+        self.background = background   # started hidden at login: the first Windows key press is instant
 
     def do_activate(self):
         prov = Gtk.CssProvider()
@@ -2322,17 +2335,20 @@ class App(Gtk.Application):
         except (ImportError, ValueError):
             add_signal = GLib.unix_signal_add
         add_signal(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, lambda: self.win.toggle() or True)
-        self.win.toggle()
+        if not self.background:
+            self.win.toggle()
 
 
 if __name__ == "__main__":
     if "--glance" in sys.argv[1:]:
         sys.exit(glance_main())
+    background = "--background" in sys.argv[1:]
     pid = running_menu()
     if pid:
-        os.kill(pid, signal.SIGUSR1)
+        if not background:
+            os.kill(pid, signal.SIGUSR1)
         sys.exit(0)
     with open(PIDFILE, "w") as f:
         f.write(str(os.getpid()))
     install_translation()
-    App().run(None)
+    App(background).run(None)

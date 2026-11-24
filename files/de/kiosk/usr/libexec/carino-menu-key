@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# carino-menu-key — what the Windows key runs (openbox-rc.xml). The menu runs all session long
+# (started hidden at login by carino-kiosk-session); this only tells it to show or hide, so no Python
+# or GTK starts on a key press. Starts the menu when it isn't running (it crashed, or an older session).
+pidfile="${XDG_RUNTIME_DIR:-/tmp}/carino-menu.pid"
+pid=$(cat "$pidfile" 2>/dev/null)
+if [[ $pid =~ ^[0-9]+$ ]] && grep -qa carino-menu "/proc/$pid/cmdline" 2>/dev/null &&
+   ! grep -qa -- --glance "/proc/$pid/cmdline"; then
+  exec kill -USR1 "$pid"
+fi
+exec carino-menu

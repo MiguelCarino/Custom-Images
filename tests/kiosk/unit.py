@@ -12,9 +12,11 @@ import json
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import tempfile
+import time
 import unittest
 import xml.etree.ElementTree as ET
 
@@ -432,6 +434,24 @@ class Overscan(unittest.TestCase):
         self.assertEqual(self.calls(), [])
         self.assertEqual(self.os("HDMI-1", "08")[0], 0)      # not octal
         self.assertEqual(self.os("--status")[1].strip(), "HDMI-1=8")
+
+
+class MenuKey(unittest.TestCase):
+    def test_key_signals_the_running_menu(self):
+        # The Windows key only signals the menu that runs all session (SIGUSR1); no Python starts.
+        rt = tempfile.mkdtemp()
+        menu = subprocess.Popen(["bash", "-c", "exec -a carino-menu sleep 30"])
+        try:
+            with open(os.path.join(rt, "carino-menu.pid"), "w") as f:
+                f.write(str(menu.pid))
+            t = time.monotonic()
+            code, out = sh("/usr/libexec/carino-menu-key", env=dict(os.environ, XDG_RUNTIME_DIR=rt))
+            self.assertEqual(code, 0, out)
+            self.assertEqual(menu.wait(5), -signal.SIGUSR1)   # sleep dies of the signal the menu catches
+            self.assertLess(time.monotonic() - t, 1)
+        finally:
+            menu.kill()
+            shutil.rmtree(rt)
 
 
 class StartScreen(unittest.TestCase):
