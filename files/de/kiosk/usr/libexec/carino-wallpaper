@@ -7,6 +7,7 @@
 #   carino-wallpaper --every M   change by itself every M minutes; 0 never (default 30)
 #   carino-wallpaper --list      the names
 #   carino-wallpaper --status    chosen=NAME and every=MINUTES
+#   carino-wallpaper --path      the file that would be shown on this screen (nothing for "none"); shows nothing
 #
 # The images are Carino's set from the Branding repo (desktop-common layer,
 # /usr/share/backgrounds/carino/<W>x<H>/): the same designs at several canvases. The one closest to
@@ -43,7 +44,9 @@ every() {
 }
 
 name=$(cat "$SAVED" 2>/dev/null || true)
+path_only=0
 case ${1:-} in
+  --path) path_only=1 ;;
   --list) names; exit 0 ;;
   --status) echo "chosen=${name:-$DEFAULT}"; echo "every=$(every)"; exit 0 ;;
   --every)
@@ -77,6 +80,7 @@ case ${1:-} in
 esac
 
 if [[ ${name:-} == none ]]; then
+  (( path_only )) && exit 0
   exec xsetroot -solid "$PLAIN"
 fi
 known "${name:-}" || name=$DEFAULT
@@ -97,6 +101,10 @@ for d in "$DIR"/*x*/; do
     best=$d best_diff=$diff
   fi
 done
+if (( path_only )); then
+  [[ -n $best ]] && echo "$best/$name.png"
+  exit 0
+fi
 if [[ -n $best ]] && command -v feh >/dev/null; then
   exec feh --no-fehbg --bg-fill "$best/$name.png"
 fi

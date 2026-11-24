@@ -1,8 +1,12 @@
 #!/usr/bin/python3 -I
 """carino-menu: the kiosk's Start menu, opened and closed with the Windows key (de/kiosk layer).
 
-Start: the clock, then the kiosk's apps on the first row, Browser and Settings on the next, the
-speaker and microphone (which one, and how loud), then Log out, Suspend, Restart and Shut down.
+Tile style (docs/BRANDING.md). Start fills the screen: the main app as a large gold card, the other
+apps, Browser and Settings as tiles, the speaker and microphone (which one, and how loud), the
+device's state on the right (network, speaker, microphone, remote support with the RustDesk ID,
+each opening its Settings page), then Log out, Suspend, Restart and Shut down. During a call the
+Windows key opens the quick panel instead: a strip at the right edge (volume, mute, Start, leave the
+call) that leaves the call in view. `carino-menu --glance` is the idle screen (Glance class).
 Settings: About this device (the mark, its name and everything about it), Network (every
 interface, cable and Wi-Fi alike, its connection type and settings), Date and time, Sound and
 camera, Display, Language, Keyboard, Licence and support, Updates, Logs. Each page is simple first; "Show
@@ -58,31 +62,35 @@ NM_TYPES = {"ethernet": "Ethernet (cable)", "wifi": "Wi-Fi", "tun": "VPN", "wire
             "bridge": "Bridge", "bond": "Bond", "vlan": "VLAN", "gsm": "Mobile", "bt": "Bluetooth"}
 
 CSS = b"""
+/* Tile style (docs/BRANDING.md): flat and square, large type, gold for what matters most. */
+* { font-family: "Red Hat Display", "Noto Sans", sans-serif; }
 window, dialog, messagedialog, .bg { background: #14110a; color: #f2eee3; }
-/* A frameless window draws no border of its own: the edge is on its top box. */
-.carino-dialog > box { border: 2px solid #eab308; padding: 10px 8px 4px 8px; }
-.carino-dialog.error > box { border-color: #ef4444; }
-.carino-dialog .dialog-vbox, .carino-dialog box { background: #14110a; }
-.carino-dialog .dialog-mark { margin-bottom: 6px; }
-.carino-dialog .dialog-title { color: #eab308; font-size: 19px; font-weight: 800; }
-.carino-dialog.error .dialog-title { color: #f87171; }
-.carino-dialog label { color: #f2eee3; }
-.carino-dialog .dialog-action-area, .carino-dialog .dialog-action-box { padding: 6px 12px 12px 12px; }
+label { color: #f2eee3; }
+/* Popups: a band with a gold edge on top (red for an error), square buttons, the main one gold. */
+.carino-dialog > box { border-top: 4px solid #eab308; padding: 14px 14px 6px 14px; }
+.carino-dialog.error > box { border-top-color: #ef4444; }
+.carino-dialog .dialog-vbox, .carino-dialog box { background: #1d1910; }
+.carino-dialog .dialog-mark { margin-bottom: 8px; }
+.carino-dialog .dialog-title { color: #f2eee3; font-size: 24px; font-weight: 300; }
+.carino-dialog.error .dialog-title { color: #fca5a5; }
+.carino-dialog label { color: #e8e2d0; font-size: 15px; }
+.carino-dialog .dialog-action-area, .carino-dialog .dialog-action-box { padding: 10px 14px 14px 14px; }
+.carino-dialog .dialog-action-area button { min-width: 120px; padding: 12px 20px; }
 .carino-dialog { animation: carino-pop 220ms ease-out; }
-button.suggested-action { background: #eab308; border-color: #eab308; }
+button.suggested-action { background: #eab308; }
 button.suggested-action label { color: #14110a; font-weight: 700; }
 button.suggested-action:hover { background: #facc15; }
 /* Motion: things ease in and respond to the pointer. */
 @keyframes carino-pop { from { opacity: 0; } to { opacity: 1; } }
 @keyframes carino-rise { from { opacity: 0; margin-top: 14px; } to { opacity: 1; margin-top: 0; } }
 @keyframes carino-pulse { 0% { opacity: 1; } 50% { opacity: 0.45; } 100% { opacity: 1; } }
-.tile { animation: carino-rise 380ms ease-out; transition: background 200ms ease-out, border-color 200ms ease-out; }
-.tile image { transition: -gtk-icon-transform 200ms ease-out; }
-.tile:hover image { -gtk-icon-transform: scale(1.12); }
+.tile, .herocard { animation: carino-rise 380ms ease-out; transition: background 160ms ease-out; }
+.tile image, .herocard image { transition: -gtk-icon-transform 200ms ease-out; }
+.tile:hover image, .herocard:hover image { -gtk-icon-transform: scale(1.1); }
 .power { animation: carino-rise 480ms ease-out; }
 .power image { transition: -gtk-icon-transform 200ms ease-out, color 150ms; }
 .power:hover image { -gtk-icon-transform: scale(1.15); }
-button { transition: background 160ms ease-out, border-color 160ms ease-out; }
+button { transition: background 160ms ease-out; }
 .netstatus.down image { animation: carino-pulse 1.6s ease-in-out infinite; }
 .wall { transition: border-color 200ms ease-out, background 200ms ease-out; }
 .wall image { transition: -gtk-icon-transform 200ms ease-out; border: none; box-shadow: none; background: none; }
@@ -90,66 +98,125 @@ button { transition: background 160ms ease-out, border-color 160ms ease-out; }
 .wall:hover image { -gtk-icon-transform: scale(1.04); }
 .section, .title { animation: carino-pop 300ms ease-out; }
 stacksidebar row { transition: background 160ms ease-out; }
-dialog box, messagedialog box, .dialog-action-box { background: #14110a; }
+dialog box, messagedialog box, .dialog-action-box { background: #1d1910; }
 textview.log, textview.log text { background: #0b0905; color: #e8e2d0; font-family: monospace; font-size: 12px; }
-label { color: #f2eee3; }
-.title { font-size: 22px; font-weight: 800; color: #eab308; }
-.big { font-size: 30px; font-weight: 800; }
-.clock { font-size: 26px; font-weight: 800; color: #f2eee3; }
-.date { color: #b9b19c; }
-.hint { color: #b9b19c; }
-.warn { background: #3a2a0a; border: 1px solid #eab308; border-radius: 10px; padding: 12px; }
-.card { background: #1d1910; border: 1px solid #3a3220; border-radius: 12px; padding: 14px; }
-.tile { background: #241f14; border: 1px solid #5a4d2e; border-radius: 16px; padding: 18px; min-width: 190px; min-height: 120px; }
-.tile:hover { background: #3a3220; border-color: #eab308; }
-.tile label { font-size: 17px; font-weight: 700; }
-.tile .sub { font-size: 12px; font-weight: 400; color: #b9b19c; }
-.tile image { color: #eab308; }
-.power { min-width: 130px; padding: 12px; }
-.power image { color: #eab308; }
-.power:hover image { color: #14110a; }
-.netstatus label { color: #b9b19c; font-size: 13px; }
-.netstatus image { color: #eab308; }
-.netstatus.down image, .netstatus.down label { color: #f59e0b; }
-.section { font-size: 15px; font-weight: 800; color: #eab308; margin-top: 10px; }
-.key { color: #b9b19c; }
-.wall { padding: 4px; border-radius: 10px; border: 2px solid transparent; background: #241f14; }
-.wall:hover { border-color: #5a4d2e; }
-.wall.chosen { border-color: #eab308; }
-.wall label { font-size: 12px; color: #b9b19c; }
-button { background: #241f14; background-image: none; color: #f2eee3; border: 1px solid #eab308;
-         border-radius: 8px; box-shadow: none; text-shadow: none; -gtk-icon-shadow: none; padding: 8px 14px; }
+/* Type */
+.kind { font-size: 14px; font-weight: 600; color: #eab308; letter-spacing: 2px; }
+.hero { font-size: 46px; font-weight: 300; color: #f2eee3; }
+.title { font-size: 34px; font-weight: 300; color: #f2eee3; }
+.big { font-size: 32px; font-weight: 300; }
+.clock { font-size: 40px; font-weight: 300; color: #f2eee3; }
+.date { font-size: 15px; color: #b9b19c; }
+.hint { color: #a39a82; }
+.section { font-size: 21px; font-weight: 400; color: #eab308; margin-top: 12px; }
+.key { color: #a39a82; }
+.warn { background: #3a2a0a; border-left: 5px solid #eab308; padding: 14px; }
+.card { background: #1d1910; padding: 16px; }
+/* Buttons: flat and square */
+button { background: #2a2414; background-image: none; color: #f2eee3; border: none; border-radius: 0;
+         box-shadow: none; text-shadow: none; -gtk-icon-shadow: none; padding: 10px 18px; }
 button label { color: #f2eee3; }
 button:hover { background: #3a3220; }
 button:active { background: #eab308; }
 button:active label { color: #14110a; }
-button:disabled { border-color: #3a3220; }
+button:disabled { background: #1d1910; }
 button:disabled label { color: #6b6250; }
-radiobutton label, checkbutton label { color: #f2eee3; }
+button.back { background: #2a2414; min-width: 60px; min-height: 60px; padding: 0; }
+button.back image { color: #eab308; }
+button.close { background: transparent; }
+button.close image { color: #b9b19c; }
+/* Start: the main app as a gold card, square tiles, the room's status on the right */
+.herocard { background: #eab308; padding: 26px 28px; }
+.herocard:hover { background: #facc15; }
+.herocard label, .herocard image { color: #14110a; }
+.herocard .hname { font-size: 40px; font-weight: 500; }
+.herocard .hsub { font-size: 17px; color: #4a3a06; }
+.tile { background: #2a2414; padding: 16px 18px; min-height: 110px; }
+.tile:hover { background: #3a3220; }
+.tile label { font-size: 18px; font-weight: 500; }
+.tile .sub { font-size: 13px; font-weight: 400; color: #b9b19c; }
+.tile image { color: #eab308; }
+.status-panel { background: #1d1910; }
+.strow { background: transparent; padding: 14px 18px; border-left: 5px solid transparent; }
+.strow:hover { background: #2a2414; border-left-color: #eab308; }
+.strow image { color: #eab308; }
+.strow.bad image { color: #f59e0b; }
+.strow .stname { font-size: 17px; }
+.strow .stsub { font-size: 14px; color: #b9b19c; }
+.strow.bad .stsub { color: #fbbf24; }
+.power { background: #2a2414; min-width: 96px; min-height: 72px; padding: 8px; }
+.power image { color: #eab308; }
+.power label { font-size: 13px; }
+.power:hover image { color: #14110a; }
+.power:hover { background: #eab308; }
+.power:hover label { color: #14110a; }
+.netstatus { background: transparent; }
+.netstatus label { color: #b9b19c; font-size: 14px; }
+.netstatus image { color: #eab308; }
+.netstatus.down image, .netstatus.down label { color: #f59e0b; }
+/* Support: the RustDesk ID */
+.ridtile { background: #1d1910; border-left: 5px solid #eab308; padding: 18px 22px; }
+.rid { font-size: 44px; font-weight: 300; }
+.ok { color: #86efac; }
+/* Quick panel (over a call) and Glance (the idle screen) */
+.quick { background: #1d1910; border-left: 4px solid #eab308; }
+button.toggle { background: #2a2414; padding: 14px; }
+button.toggle.on { background: #eab308; }
+button.toggle.on label, button.toggle.on image { color: #14110a; }
+button.toggle image { color: #eab308; }
+button.danger { background: #7f1d1d; }
+button.danger label { color: #fde2e2; }
+.scrim { background: rgba(10, 8, 4, 0.55); }
+.gplace { font-size: 22px; font-weight: 500; color: #eab308; }
+.gclock { font-size: 150px; font-weight: 300; color: #ffffff; }
+.gdate { font-size: 30px; font-weight: 300; color: #ffffff; }
+.gstat label { font-size: 20px; color: #ffffff; }
+.gstat image { color: #eab308; }
+.ghint { font-size: 15px; color: #c9c1aa; }
+/* Wallpapers */
+.wall { padding: 4px; border: 3px solid transparent; background: #2a2414; }
+.wall:hover { border-color: #5a4d2e; }
+.wall.chosen { border-color: #eab308; }
+.wall label { font-size: 12px; color: #b9b19c; }
+/* Controls */
+radiobutton label, checkbutton label { color: #f2eee3; font-size: 16px; }
 radiobutton:disabled label { color: #6b6250; }
-radio, check { background: #241f14; border: 1px solid #eab308; color: #eab308; }
-radio:checked, check:checked { background: #eab308; color: #14110a; }
-entry, textview text, combobox button { background: #241f14; color: #f2eee3; border: 1px solid #5a4d2e; }
-stacksidebar list { background: #1d1910; }
-stacksidebar row { padding: 10px 14px; }
-stacksidebar row label { font-size: 15px; }
-stacksidebar row:selected { background: #eab308; }
-stacksidebar row:selected label { color: #14110a; font-weight: 700; }
+radio, check { background: #2a2414; border: 2px solid #5a4d2e; border-radius: 0; color: #eab308;
+               -gtk-icon-source: none; min-width: 18px; min-height: 18px; }
+radio:checked, check:checked { background: #eab308; border-color: #eab308; }
+check:checked { -gtk-icon-source: -gtk-icontheme("object-select-symbolic"); color: #14110a; }
+entry, textview text, combobox button { background: #2a2414; color: #f2eee3; border: 2px solid #3a3220;
+                                        border-radius: 0; box-shadow: none; }
+entry { padding: 8px 10px; }
+stacksidebar, stacksidebar scrolledwindow, stacksidebar list, .sidebar { border: none; box-shadow: none; }
+stacksidebar list { background: #1b170e; }
+stacksidebar row { padding: 12px 18px; border-left: 5px solid transparent; }
+stacksidebar row label { font-size: 18px; color: #a39a82; }
+stacksidebar row:hover { background: #241f14; }
+stacksidebar row:selected { background: #2a2414; border-left-color: #eab308; }
+stacksidebar row:selected label { color: #f2eee3; font-weight: 500; }
 list, list row { background: #1d1910; color: #f2eee3; }
-scale trough { background: #3a3220; }
-scale highlight { background: #eab308; }
-switch { background: #3a3220; }
-switch:checked { background: #eab308; }
+scale trough { background: #5a4d2e; border: none; border-radius: 0; min-height: 4px; }
+scale highlight { background: #eab308; border: none; border-radius: 0; }
+scale slider { background: #f2eee3; border: none; border-radius: 0; min-width: 12px; min-height: 26px;
+               margin: -11px 0; box-shadow: none; }
+scale value { color: #a39a82; }
+switch { background: #2a2414; border: 2px solid #5a4d2e; border-radius: 0; box-shadow: none; }
+switch:checked { background: #eab308; border-color: #eab308; }
+switch slider { background: #f2eee3; border: none; border-radius: 0; box-shadow: none; min-width: 24px; min-height: 24px; }
+progressbar trough { background: #5a4d2e; border: none; border-radius: 0; min-height: 4px; }
+progressbar progress { background: #eab308; border: none; border-radius: 0; min-height: 4px; }
 menu, .menu, .context-menu, combobox window, combobox window menu {
-    background: #1d1910; color: #f2eee3; border: 1px solid #5a4d2e; }
-menuitem { padding: 6px 12px; }
+    background: #1d1910; color: #f2eee3; border: 1px solid #5a4d2e; border-radius: 0; }
+menuitem { padding: 8px 14px; }
 menuitem label, menu label, combobox window label { color: #f2eee3; }
 menuitem:hover { background: #eab308; }
 menuitem:hover label, menuitem:hover cellview { color: #14110a; }
 menuitem cellview { color: #f2eee3; }
 menu arrow { color: #eab308; background: #1d1910; }
-spinbutton, spinbutton entry { background: #241f14; color: #f2eee3; }
-tooltip, tooltip * { background: #241f14; color: #f2eee3; }
+spinbutton, spinbutton entry { background: #2a2414; color: #f2eee3; border-radius: 0; }
+tooltip, tooltip * { background: #2a2414; color: #f2eee3; }
+scrollbar slider { background: #5a4d2e; border-radius: 0; min-width: 6px; }
 """
 
 
@@ -241,6 +308,9 @@ def install_translation():
         return orig_add(self, *(_(x) if isinstance(x, str) else x for x in a))
     Gtk.Dialog.add_buttons = add_buttons
     wrap(Gtk.Dialog, "add_button", 0)
+    # A C constructor, not __init__: the remote-support choices are made with it.
+    orig_radio = Gtk.RadioButton.new_with_label_from_widget
+    Gtk.RadioButton.new_with_label_from_widget = staticmethod(lambda group, text: orig_radio(group, _(text)))
 
 
 # ------------------------------------------------------------------ helpers
@@ -639,6 +709,90 @@ def hidden_outputs():
     return found
 
 
+def rustdesk_id(ask=True):
+    """This device's RustDesk ID: what the last check-in found (STATE/rustdesk-id), else RustDesk itself
+    (--get-id; RustDesk 1.2+ keeps it encrypted in its settings). "" when there is none yet."""
+    try:
+        rid = open(f"{STATE}/rustdesk-id").read().strip()
+        if rid.isdigit():
+            return rid
+    except OSError:
+        pass
+    if not ask:
+        return ""
+    ok, out = run("flatpak", "run", "--command=rustdesk", RUSTDESK, "--get-id", timeout=30)
+    m = re.search(r"^\s*(\d{6,12})\s*$", out, re.M) if ok else None
+    return m.group(1) if m else ""
+
+
+def spaced_id(rid):
+    """123456789 as 123 456 789: easier to read out on the phone."""
+    return " ".join(rid[max(0, i - 3):i] for i in range(len(rid) % 3 or 3, len(rid) + 1, 3)) if rid else ""
+
+
+CALL_RX = re.compile(r"\b(meeting|webinar)\b", re.I)
+
+
+def call_windows(wmctrl_lx=None):
+    """[(window id, title)] of video-call windows on screen (a Zoom meeting): then the Windows key opens the
+    quick panel instead of covering the call, and Glance stays away. From `wmctrl -lx`."""
+    if wmctrl_lx is None:
+        ok, wmctrl_lx = run("wmctrl", "-lx", timeout=5)
+        if not ok:
+            return []
+    found = []
+    for line in wmctrl_lx.splitlines():
+        parts = line.split(None, 4)
+        if len(parts) == 5 and "zoom" in parts[2].lower() and CALL_RX.search(parts[4]):
+            found.append((parts[0], parts[4]))
+    return found
+
+
+def place_name(lic=None):
+    """Where this device is, for the header and Glance: its name, and the licence's site or organization."""
+    lic = licence() if lic is None else lic
+    where = lic.get("site") or lic.get("org") or ""
+    name = GLib.get_host_name().split(".")[0]
+    return f"{name} · {where}" if where else name
+
+
+# What the big gold card on Start says under the app's name.
+APP_LINES = {"us.zoom.Zoom": "Join or start a meeting", "org.jitsi.jitsi-meet": "Open-source video calls"}
+
+
+def device_status():
+    """[(icon, name, text, problem, Settings page)] for Start's right column: network, speaker, microphone,
+    remote support. Slow parts (nmcli, pactl, RustDesk): call it off the UI thread."""
+    rows = []
+    icon, text, online = network_status()
+    rows.append((icon, "Network", text, not online, "network"))
+    for kind, name, icon in (("sink", "Speaker", "audio-volume-high-symbolic"),
+                             ("source", "Microphone", "audio-input-microphone-symbolic")):
+        devs, default = audio_devices(kind)
+        cur = next(((d, v) for n, d, v in devs if n == default), None)
+        rows.append((icon, name, f"{cur[0]} · {cur[1]}%" if cur else f"No {name.lower()} found", cur is None, "sound"))
+    lic, mode = licence(), remote_mode()
+    if not lic.get("key"):
+        text = "No licence: remote support is off"
+    elif mode == "none":
+        text = "Off: nobody can connect"
+    else:
+        rid = rustdesk_id()
+        text = ("Carino can connect" if mode == "carino" else "RustDesk") + \
+            (f" · ID {spaced_id(rid)}" if rid else " · ID not ready yet")
+    rows.append(("preferences-desktop-remote-desktop-symbolic", "Remote support", text, False, "licence"))
+    return rows
+
+
+def screen_area(win=None):
+    disp = Gdk.Display.get_default()
+    mon = None
+    if win is not None and win.get_window() is not None:
+        mon = disp.get_monitor_at_window(win.get_window())
+    mon = mon or disp.get_primary_monitor() or disp.get_monitor(0)
+    return mon.get_geometry()
+
+
 class SoundControls(Gtk.Grid):
     """Speaker and microphone: which one, and how loud. Used on Start and in Settings."""
 
@@ -762,22 +916,28 @@ class Page(Gtk.Box):
 
 # ------------------------------------------------------------------ the window
 class Menu(Gtk.ApplicationWindow):
+    """Start and Settings fill the screen; during a call the same window is the quick panel at the right edge,
+    so the call stays in view."""
+
+    QUICK_WIDTH = 440
+
     def __init__(self, app):
         super().__init__(application=app, title="Carino menu")
-        self.cfg = {"BROWSER_URL": "https://test.carino.systems", **kv(CONF)}
+        self.cfg = {"BROWSER_URL": "https://test.carino.systems", "KIND": "Meeting room", **kv(CONF)}
         self.links = kv(SUPPORT_CONF)
         self.set_decorated(False)
         self.set_keep_above(True)
-        self.set_position(Gtk.WindowPosition.CENTER)
-        self.set_default_size(1000, 680)
+        self.set_skip_taskbar_hint(True)
         self.connect("key-press-event", self.on_key)
         self.connect("delete-event", lambda *_: self.hide() or True)
         self.refreshers = {}
         self.clocks = []
         self.nets = []
-        self.views = Gtk.Stack(transition_type=Gtk.StackTransitionType.SLIDE_LEFT_RIGHT)
+        self.views = Gtk.Stack(transition_type=Gtk.StackTransitionType.SLIDE_LEFT_RIGHT, hhomogeneous=False,
+                               vhomogeneous=False, interpolate_size=False)
         self.views.add_named(self.start_view(), "start")
         self.views.add_named(self.settings_view(), "settings")
+        self.views.add_named(self.quick_view(), "quick")
         self.add(self.views)
         self.tick()
         GLib.timeout_add_seconds(15, self.tick)
@@ -798,7 +958,7 @@ class Menu(Gtk.ApplicationWindow):
             return True
         if ev.keyval == Gdk.KEY_Escape:
             if self.views.get_visible_child_name() == "settings":
-                self.views.set_visible_child_name("start")
+                self.show_start()
             else:
                 self.hide()
             return True
@@ -815,15 +975,37 @@ class Menu(Gtk.ApplicationWindow):
                 (ctx.remove_class if online else ctx.add_class)("down")
         in_background(network_status, done)
 
+    def place(self, full):
+        """The whole screen, or a strip at its right edge (the quick panel)."""
+        g = screen_area(self)
+        if full:
+            self.move(g.x, g.y)
+            self.resize(g.width, g.height)
+        else:
+            self.move(g.x + g.width - self.QUICK_WIDTH, g.y)
+            self.resize(self.QUICK_WIDTH, g.height)
+
     def toggle(self):
         if self.get_visible():
             self.hide()
             return
-        self.views.set_visible_child_name("start")
-        self.refresh_start()
+        if call_windows():
+            self.show_quick()
+        else:
+            self.show_start()
         self.refresh_net()
         self.show_all()
         self.present()
+
+    def show_start(self):
+        self.views.set_visible_child_name("start")
+        self.place(True)
+        self.refresh_start()
+
+    def show_quick(self):
+        self.views.set_visible_child_name("quick")
+        self.place(False)
+        self.refresh_quick()
 
     def brand(self, d, primary=None, title=None, error=False):
         """Carino's look for a popup: no window frame, the mark on top, a gold edge (red for an error),
@@ -892,21 +1074,34 @@ class Menu(Gtk.ApplicationWindow):
                 then()
         in_background(lambda: run(*cmd, root=root, timeout=timeout), done)
 
-    def header(self, title=None, back=False):
-        head = Gtk.Box(spacing=12, margin=14)
+    def header(self, title, back=False, kind=None):
+        """Back (in Settings), the kind of device and where it is, the title in large type; then the network,
+        the clock and Close on the right."""
+        head = Gtk.Box(spacing=18, margin_start=48, margin_end=32, margin_top=28, margin_bottom=14)
         if back:
-            head.pack_start(button("‹ Start", lambda: self.views.set_visible_child_name("start")), False, False, 0)
-        head.pack_start(logo(140, 62), False, False, 0)
-        if title:
-            head.pack_start(label(title, "title"), False, False, 12)
-        head.pack_end(button("Close", self.hide), False, False, 0)
+            b = Gtk.Button(valign=Gtk.Align.CENTER)
+            b.get_style_context().add_class("back")
+            b.add(themed_icon(["go-previous-symbolic"], 28) or Gtk.Label(label="‹"))
+            b.connect("clicked", lambda *_: self.show_start())
+            head.pack_start(b, False, False, 0)
+        tb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
+        kind_label = label("", "kind", wrap=False)
+        tb.pack_start(kind_label, False, False, 0)
+        tb.pack_start(label(title, "hero", wrap=False), False, False, 0)
+        head.pack_start(tb, False, False, 0)
+        close = Gtk.Button(valign=Gtk.Align.START)
+        close.get_style_context().add_class("close")
+        close.add(themed_icon(["window-close-symbolic"], 26) or Gtk.Label(label="×"))
+        close.set_tooltip_text("Close")
+        close.connect("clicked", lambda *_: self.hide())
+        head.pack_end(close, False, False, 0)
         times = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
-        clock, date = label("", "clock", xalign=1.0), label("", "date", xalign=1.0)
+        clock, date = label("", "clock", xalign=1.0, wrap=False), label("", "date", xalign=1.0, wrap=False)
         times.pack_start(clock, False, False, 0)
         times.pack_start(date, False, False, 0)
         self.clocks.append((clock, date))
         head.pack_end(times, False, False, 12)
-        net = Gtk.Button(valign=Gtk.Align.CENTER, relief=Gtk.ReliefStyle.NONE)
+        net = Gtk.Button(valign=Gtk.Align.CENTER)
         net.get_style_context().add_class("netstatus")
         nbox = Gtk.Box(spacing=8)
         nimg, ntext = Gtk.Image.new_from_icon_name("network-offline-symbolic", Gtk.IconSize.BUTTON), Gtk.Label(label="…")
@@ -917,20 +1112,42 @@ class Menu(Gtk.ApplicationWindow):
         net.connect("clicked", lambda *_: self.open_settings("network"))  # the details are one click away
         self.nets.append((net, nimg, ntext))
         head.pack_end(net, False, False, 0)
+        kind_label.set_text(_(kind).upper() if kind else "")
+        kind_label.set_no_show_all(not kind)
+        head.kind_label = kind_label
         return head
 
-    # ---- Start: apps, then Browser and Settings, then power
+    # ---- Start: the main app as a gold card, the other tiles, sound; the device's status on the right
     def start_view(self):
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         box.get_style_context().add_class("bg")
-        box.pack_start(self.header(), False, False, 0)
-        self.banner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_start=24, margin_end=24)
+        self.start_head = self.header("Start", kind=self.cfg["KIND"])
+        box.pack_start(self.start_head, False, False, 0)
+        self.banner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_start=48, margin_end=48)
         box.pack_start(self.banner, False, False, 0)
-        self.tiles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18, margin=24, valign=Gtk.Align.CENTER)
-        box.pack_start(self.tiles, True, True, 0)
+        body = Gtk.Box(spacing=24, margin_start=48, margin_end=48, margin_top=8)
+        left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.hero = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        left.pack_start(self.hero, False, False, 0)
+        self.tiles = Gtk.Box(spacing=10, homogeneous=True)
+        left.pack_start(self.tiles, False, False, 0)
         self.start_sound = SoundControls()
-        box.pack_start(self.start_sound, False, False, 6)
-        power = Gtk.Box(spacing=12, margin=18, halign=Gtk.Align.CENTER)
+        self.start_sound.set_halign(Gtk.Align.START)
+        self.start_sound.set_margin_top(14)
+        left.pack_start(self.start_sound, False, False, 0)
+        body.pack_start(left, True, True, 0)
+        panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, width_request=380)
+        panel.get_style_context().add_class("status-panel")
+        panel.pack_start(label("This device", "section", wrap=False), False, False, 14)
+        self.status_rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        panel.pack_start(self.status_rows, False, False, 0)
+        body.pack_start(panel, False, False, 0)
+        box.pack_start(body, True, True, 0)
+        foot = Gtk.Box(spacing=12, margin_start=48, margin_end=48, margin_top=14, margin_bottom=28)
+        foot.pack_start(logo(150, 46), False, False, 0)
+        foot.pack_start(label("Tap a tile to open it. The Windows key brings you back here from any app. Updates "
+                              "are installed while the device restarts.", "hint", wrap=True), True, True, 12)
+        power = Gtk.Box(spacing=8)
         for text, icons, cmd in (
                 ("Log out", ["system-log-out-symbolic"],
                  ["loginctl", "terminate-session", os.environ.get("XDG_SESSION_ID", "self")]),
@@ -939,41 +1156,66 @@ class Menu(Gtk.ApplicationWindow):
                 ("Shut down", ["system-shutdown-symbolic"], ["systemctl", "poweroff"])):
             power.pack_start(icon_button(text, icons, lambda c=cmd, t=text: self.confirm(t, c), "power"),
                              False, False, 0)
-        box.pack_start(power, False, False, 0)
-        box.pack_start(label("Updates waiting are installed while the device shuts down or restarts.", "hint",
-                             xalign=0.5), False, False, 12)
+        foot.pack_end(power, False, False, 0)
+        box.pack_end(foot, False, False, 0)
         return box
 
     def tile(self, name, sub, icon, cb):
         b = Gtk.Button()
         b.get_style_context().add_class("tile")
-        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, valign=Gtk.Align.CENTER)
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         if icon:
+            icon.set_halign(Gtk.Align.START)
             inner.pack_start(icon, False, False, 0)
-        inner.pack_start(label(name, xalign=0.5), False, False, 0)
+        tail = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, valign=Gtk.Align.END)
+        tail.pack_start(label(name, wrap=False), False, False, 0)
         if sub:
-            inner.pack_start(label(sub, "sub", xalign=0.5), False, False, 0)
+            s = label(sub, "sub", wrap=False)
+            s.set_ellipsize(3)  # PANGO_ELLIPSIZE_END
+            tail.pack_start(s, False, False, 0)
+        inner.pack_end(tail, False, False, 0)
         b.add(inner)
         b.connect("clicked", lambda _b: cb())
         return b
 
+    def hero_card(self, app):
+        b = Gtk.Button()
+        b.get_style_context().add_class("herocard")
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        img = app_icon(app, 72) or themed_icon(["camera-video-symbolic", "application-x-executable-symbolic"], 64)
+        if img:
+            img.set_halign(Gtk.Align.START)
+            inner.pack_start(img, False, False, 0)
+        inner.pack_start(label(app_name(app), "hname", wrap=False), False, False, 18)
+        inner.pack_start(label(APP_LINES.get(app, "Open"), "hsub", wrap=False), False, False, 0)
+        b.add(inner)
+        b.connect("clicked", lambda *_: self.launch("flatpak", "run", app))
+        return b
+
     def refresh_start(self):
         self.start_sound.refresh()
-        clear(self.tiles)
-        mode = remote_mode()
-        apps = [a for a in kiosk_apps() if not (a == RUSTDESK and mode == "none")]
-        if apps:
-            self.tiles.pack_start(row(*(self.tile(app_name(a), "", app_icon(a) or themed_icon(["application-x-executable-symbolic"]),
-                                                  lambda a=a: self.launch("flatpak", "run", a))
-                                        for a in apps), spacing=18, center=True), False, False, 0)
-        url = self.cfg["BROWSER_URL"]
-        browser_icon = themed_icon(["web-browser-symbolic", "applications-internet"])
-        settings_icon = themed_icon(["preferences-system-symbolic", "emblem-system-symbolic", "preferences-system"])
-        self.tiles.pack_start(row(self.tile("Browser", url.split("//")[-1], browser_icon, lambda: self.open_url(url)),
-                                  self.tile("Settings", "Device, network, support…", settings_icon, self.open_settings),
-                                  spacing=18, center=True), False, False, 0)
-        clear(self.banner)
         lic = licence()
+        self.start_head.kind_label.set_text(f"{_(self.cfg['KIND']).upper()} · {place_name(lic)}")
+        self.start_head.kind_label.show()
+        clear(self.hero)
+        clear(self.tiles)
+        apps = [a for a in kiosk_apps() if a != RUSTDESK]   # RustDesk is on Licence and support
+        if apps:
+            self.hero.pack_start(self.hero_card(apps[0]), False, False, 0)
+        for a in apps[1:]:
+            self.tiles.pack_start(self.tile(app_name(a), "", app_icon(a, 40) or
+                                            themed_icon(["application-x-executable-symbolic"], 32),
+                                            lambda a=a: self.launch("flatpak", "run", a)), True, True, 0)
+        url = self.cfg["BROWSER_URL"]
+        self.tiles.pack_start(self.tile("Browser", url.split("//")[-1],
+                                        themed_icon(["web-browser-symbolic", "applications-internet"], 32),
+                                        lambda: self.open_url(url)), True, True, 0)
+        self.tiles.pack_start(self.tile("Settings", "Device, network, support…",
+                                        themed_icon(["emblem-system-symbolic", "preferences-system-symbolic"], 32),
+                                        self.open_settings), True, True, 0)
+        self.hero.show_all()
+        self.tiles.show_all()
+        clear(self.banner)
         if lic.get("state") in ("expired", "revoked", "unknown"):
             w = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
             w.get_style_context().add_class("warn")
@@ -981,6 +1223,111 @@ class Menu(Gtk.ApplicationWindow):
                          False, False, 0)
             w.pack_start(row(*self.link_buttons()), False, False, 0)
             self.banner.pack_start(w, False, False, 0)
+            self.banner.show_all()
+        in_background(device_status, self.show_status)
+
+    def show_status(self, rows):
+        """The right column of Start: one row per part of the device, each opening its Settings page."""
+        clear(self.status_rows)
+        for icon, name, text, bad, page in rows:
+            b = Gtk.Button()
+            ctx = b.get_style_context()
+            ctx.add_class("strow")
+            if bad:
+                ctx.add_class("bad")
+            r = Gtk.Box(spacing=14)
+            img = themed_icon([icon, "dialog-information-symbolic"], 24)
+            if img:
+                img.set_valign(Gtk.Align.START)
+                r.pack_start(img, False, False, 0)
+            col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            col.pack_start(label(name, "stname", wrap=False), False, False, 0)
+            sub = label(text, "stsub", wrap=True)
+            sub.set_max_width_chars(30)
+            col.pack_start(sub, False, False, 0)
+            r.pack_start(col, True, True, 0)
+            b.add(r)
+            b.connect("clicked", lambda _b, p=page: self.open_settings(p))
+            self.status_rows.pack_start(b, False, False, 0)
+        self.status_rows.show_all()
+
+    # ---- the quick panel: over a call, at the right edge
+    def quick_view(self):
+        panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        panel.get_style_context().add_class("quick")
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin=28)
+        top = Gtk.Box()
+        top.pack_start(label("Quick panel", "title", wrap=False), False, False, 0)
+        clock, date = label("", "clock", xalign=1.0, wrap=False), label("", "date", xalign=1.0, wrap=False)
+        self.clocks.append((clock, date))
+        top.pack_end(clock, False, False, 0)
+        inner.pack_start(top, False, False, 0)
+        self.q_speaker = label("…", "key", wrap=True)
+        inner.pack_start(self.q_speaker, False, False, 0)
+        self.q_volume = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 5)
+        self.q_volume.set_draw_value(False)
+        self.q_volume_handler = self.q_volume.connect("value-changed", lambda sc: spawn(
+            "pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{int(sc.get_value())}%"))
+        inner.pack_start(self.q_volume, False, False, 0)
+        grid = Gtk.Grid(row_spacing=8, column_spacing=8, column_homogeneous=True)
+        self.q_toggles = {}
+        for i, (key, text, icon, cb) in enumerate((
+                ("mic", "Microphone", "audio-input-microphone-symbolic",
+                 lambda: self.quick_mute("source")),
+                ("speaker", "Sound", "audio-volume-high-symbolic", lambda: self.quick_mute("sink")),
+                ("net", "Network", "network-wired-symbolic", lambda: self.open_settings("network")),
+                ("settings", "Settings", "emblem-system-symbolic", lambda: self.open_settings("sound")))):
+            b = Gtk.Button()
+            b.get_style_context().add_class("toggle")
+            bx = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            img = themed_icon([icon], 26)
+            if img:
+                img.set_halign(Gtk.Align.START)
+                bx.pack_start(img, False, False, 0)
+            lab = label(text, wrap=False)
+            bx.pack_start(lab, False, False, 0)
+            b.add(bx)
+            b.connect("clicked", lambda _b, c=cb: c())
+            grid.attach(b, i % 2, i // 2, 1, 1)
+            self.q_toggles[key] = (b, lab)
+        inner.pack_start(grid, False, False, 4)
+        inner.pack_start(button("Start", lambda: self.show_start() or self.show_all(), "suggested-action"),
+                         False, False, 4)
+        inner.pack_start(button("Leave the call", self.leave_call, "danger"), False, False, 0)
+        inner.pack_end(label("Esc or the Windows key closes this. The call goes on.", "hint"), False, False, 0)
+        panel.pack_start(inner, True, True, 0)
+        return panel
+
+    def refresh_quick(self):
+        def work():
+            devs, default = audio_devices("sink")
+            name, vol = next(((d, v) for n, d, v in devs if n == default), ("", 0))
+            muted = {k: run("pactl", f"get-{k}-mute", f"@DEFAULT_{k.upper()}@", timeout=5)[1].strip().endswith("yes")
+                     for k in ("sink", "source")}
+            return name, vol, muted, network_status()
+
+        def done(res):
+            name, vol, muted, (nicon, ntext, online) = res
+            self.q_speaker.set_text(f"{_('Speaker')} · {name}" if name else _("No speaker found"))
+            with self.q_volume.handler_block(self.q_volume_handler):
+                self.q_volume.set_value(vol)
+            for key, k, on_text, off_text in (("mic", "source", "Microphone on", "Microphone off"),
+                                              ("speaker", "sink", "Sound on", "Sound off")):
+                b, lab = self.q_toggles[key]
+                (b.get_style_context().remove_class if muted[k] else b.get_style_context().add_class)("on")
+                lab.set_text(_(off_text if muted[k] else on_text))
+            self.q_toggles["net"][1].set_text(_(ntext).split(" · ")[0])
+        in_background(work, done)
+
+    def quick_mute(self, kind):
+        in_background(lambda: run("pactl", f"set-{kind}-mute", f"@DEFAULT_{kind.upper()}@", "toggle", timeout=5),
+                      lambda _r: self.refresh_quick())
+
+    def leave_call(self):
+        """Close the call's window: the meeting app then asks whether to leave or end it."""
+        for wid, _title in call_windows():
+            spawn("wmctrl", "-i", "-c", wid)
+        self.hide()
 
     def link_buttons(self):
         return [button(text, lambda u=self.links.get(k): self.open_url(u))
@@ -998,6 +1345,7 @@ class Menu(Gtk.ApplicationWindow):
     # ---- Settings
     def open_settings(self, page="about"):
         self.views.set_visible_child_name("settings")
+        self.place(True)
         self.settings_stack.set_visible_child_name(page)
         self.refresh_page()
 
@@ -1005,10 +1353,11 @@ class Menu(Gtk.ApplicationWindow):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         box.get_style_context().add_class("bg")
         box.pack_start(self.header("Settings", back=True), False, False, 0)
+        box.set_spacing(10)
         self.settings_stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
         side = Gtk.StackSidebar(stack=self.settings_stack)
-        side.set_size_request(210, -1)
-        body = Gtk.Box()
+        side.set_size_request(260, -1)
+        body = Gtk.Box(spacing=28, margin_start=48, margin_end=32, margin_bottom=24)
         body.pack_start(side, False, False, 0)
         body.pack_start(self.settings_stack, True, True, 0)
         box.pack_start(body, True, True, 0)
@@ -1287,6 +1636,7 @@ class Menu(Gtk.ApplicationWindow):
     def page_sound(self):
         p = Page("Sound and camera", "Where sound comes out, which microphone listens, and how loud.")
         self.page_sound_controls = p.add(SoundControls())
+        self.page_sound_controls.set_halign(Gtk.Align.START)
         cams = []
         for d in sorted(glob.glob("/sys/class/video4linux/video*")):
             try:
@@ -1458,6 +1808,17 @@ class Menu(Gtk.ApplicationWindow):
         p = Page("Licence and support")
         self.lic_title = p.add(label("…", "big"))
         self.lic_text = p.add(label("…"))
+        # RustDesk: the ID in large type, to read out on the phone (shown while remote support is on)
+        self.rd_box = p.add(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2))
+        self.rd_box.get_style_context().add_class("ridtile")
+        self.rd_box.pack_start(label("RustDesk ID", "key"), False, False, 0)
+        line = Gtk.Box(spacing=24)
+        self.rd_id = label("…", "rid", wrap=False, selectable=True)
+        line.pack_start(self.rd_id, False, False, 0)
+        line.pack_end(button("Open RustDesk", lambda: self.launch("flatpak", "run", RUSTDESK)), False, False, 0)
+        self.rd_box.pack_start(line, False, False, 0)
+        self.rd_note = label("", "ok")
+        self.rd_box.pack_start(self.rd_note, False, False, 4)
         # entering a licence (shown while there is none)
         self.enter_box = p.add(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8))
         self.key_entry = Gtk.Entry(placeholder_text="CARI-XXXX-XXXX-XXXX-XXXX", width_chars=30)
@@ -1543,6 +1904,14 @@ class Menu(Gtk.ApplicationWindow):
                                     if lic.get("type") != "isolated" else "Isolated Supported Organization")
             self.lic_text.set_text("…")
             in_background(lambda: run("carino-support", "status"), lambda r: self.lic_text.set_text(r[1]))
+        mode = remote_mode()
+        self.rd_box.set_visible(has and mode != "none")
+        if has and mode != "none":
+            self.rd_note.set_text(
+                "Carino connects with this device's own password, without anyone accepting here." if mode == "carino"
+                else "Give this ID, and the password RustDesk shows, to whoever helps you.")
+            self.rd_id.set_text("…")
+            in_background(rustdesk_id, lambda rid: self.rd_id.set_text(spaced_id(rid) or _("Not ready yet")))
         self.enter_box.set_visible(not has)
         self.decline_row.set_visible(not has and not declined)
         self.support_opts.set_visible(has)
@@ -1751,6 +2120,114 @@ class Menu(Gtk.ApplicationWindow):
                                   root=True, timeout=60), done)
 
 
+# ------------------------------------------------------------------ Glance: the idle screen
+class Glance(Gtk.Window):
+    """What the room shows while nobody uses it (carino-kiosk-session starts it after GLANCE_AFTER idle
+    minutes, never during a call): the wallpaper, where this is, a large clock, and the device's state in
+    plain words. Any touch, click or key closes it and opens Start. It also closes by itself when a call
+    starts."""
+
+    def __init__(self):
+        super().__init__(title="Carino glance")
+        self.set_decorated(False)
+        self.set_keep_above(True)
+        self.set_skip_taskbar_hint(True)
+        g = screen_area()
+        self.move(g.x, g.y)
+        self.set_default_size(g.width, g.height)
+        over = Gtk.Overlay()
+        over.add(self.wallpaper(g.width, g.height))
+        scrim = Gtk.Box()
+        scrim.get_style_context().add_class("scrim")
+        over.add_overlay(scrim)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin=72, margin_start=96)
+        self.where = label(place_name(), "gplace", wrap=False)
+        box.pack_start(self.where, False, False, 0)
+        box.pack_end(label("Touch the screen or press any key for Start", "ghint", wrap=False), False, False, 0)
+        self.status = Gtk.Box(spacing=30)
+        box.pack_end(self.status, False, False, 26)
+        self.date = label("", "gdate", wrap=False)
+        box.pack_end(self.date, False, False, 0)
+        self.clock = label("", "gclock", wrap=False)
+        box.pack_end(self.clock, False, False, 0)
+        over.add_overlay(box)
+        self.add(over)
+        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.KEY_PRESS_MASK | Gdk.EventMask.TOUCH_MASK)
+        for sig in ("button-press-event", "key-press-event", "touch-event"):
+            self.connect(sig, self.wake)
+        self.connect("destroy", Gtk.main_quit)
+        self.tick()
+        self.refresh()
+        GLib.timeout_add_seconds(15, self.tick)
+        GLib.timeout_add_seconds(60, self.refresh)
+        GLib.timeout_add_seconds(5, self.watch_calls)
+
+    @staticmethod
+    def wallpaper(w, h):
+        ok, path = run(WALLPAPER_SET, "--path", timeout=10)
+        try:
+            pb = GdkPixbuf.Pixbuf.new_from_file(path.strip()) if ok and path.strip() else None
+        except GLib.Error:
+            pb = None
+        if pb is None:
+            return Gtk.Box()
+        scale = max(w / pb.get_width(), h / pb.get_height())   # fill the screen, crop the rest
+        pb = pb.scale_simple(max(w, int(pb.get_width() * scale)), max(h, int(pb.get_height() * scale)),
+                             GdkPixbuf.InterpType.BILINEAR)
+        return Gtk.Image.new_from_pixbuf(pb.new_subpixbuf((pb.get_width() - w) // 2, (pb.get_height() - h) // 2, w, h))
+
+    def tick(self):
+        now = GLib.DateTime.new_now_local()
+        self.clock.set_text(now.format("%H:%M"))
+        self.date.set_text(now.format("%A %d %B"))
+        return True
+
+    def refresh(self):
+        def done(rows):
+            clear(self.status)
+            for icon, _name, text, _bad, _page in rows:
+                b = Gtk.Box(spacing=8)
+                b.get_style_context().add_class("gstat")
+                img = themed_icon([icon, "dialog-information-symbolic"], 24)
+                if img:
+                    b.pack_start(img, False, False, 0)
+                b.pack_start(label(text.split(" · ")[0] if _name == "Network" else text, wrap=False), False, False, 0)
+                self.status.pack_start(b, False, False, 0)
+            self.status.show_all()
+        in_background(device_status, done)
+        return True
+
+    def watch_calls(self):
+        if call_windows():
+            self.destroy()
+            return False
+        return True
+
+    def wake(self, *_a):
+        self.destroy()
+        spawn(sys.argv[0])   # Start
+        return True
+
+
+def glance_main():
+    pidfile = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "carino-glance.pid")
+    try:
+        with open(f"/proc/{int(open(pidfile).read().strip())}/cmdline", "rb") as f:
+            if b"--glance" in f.read():
+                return 0   # already showing
+    except (OSError, ValueError):
+        pass
+    with open(pidfile, "w") as f:
+        f.write(str(os.getpid()))
+    install_translation()
+    prov = Gtk.CssProvider()
+    prov.load_from_data(CSS)
+    Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    Glance().show_all()
+    Gtk.main()
+    return 0
+
+
 # ------------------------------------------------------------------ one menu per session
 PIDFILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "carino-menu.pid")
 
@@ -1790,6 +2267,8 @@ class App(Gtk.Application):
 
 
 if __name__ == "__main__":
+    if "--glance" in sys.argv[1:]:
+        sys.exit(glance_main())
     pid = running_menu()
     if pid:
         os.kill(pid, signal.SIGUSR1)

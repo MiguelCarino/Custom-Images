@@ -95,6 +95,27 @@ check_sound() {
   fi
 }
 
+# Glance: after GLANCE_AFTER idle minutes (menu.conf, default 10; 0: never), the room shows a large
+# clock and its state (carino-menu --glance) until someone touches it. Never during a call, and never
+# over the menu. Idle time from the X server (xssstate).
+glance_after=$(sed -n 's/^GLANCE_AFTER=\([0-9]\{1,4\}\)$/\1/p' /usr/share/carino-kiosk/menu.conf 2>/dev/null | tail -1)
+glance_after=${glance_after:-10}
+glance_pid=""
+check_glance() {
+  (( glance_after > 0 )) || return
+  [[ -n "$glance_pid" ]] && kill -0 "$glance_pid" 2>/dev/null && return
+  local idle titles
+  idle=$(xssstate -i 2>/dev/null) || return
+  [[ $idle =~ ^[0-9]+$ ]] || return
+  (( idle >= glance_after * 60000 )) || return
+  titles="$(wmctrl -lx 2>/dev/null)"
+  # A call (a Zoom meeting window) or the open menu: leave the screen alone.
+  grep -iE '^\S+\s+\S+\s+\S*zoom\S*\s+\S+\s+.*\b(meeting|webinar)\b' <<<"$titles" >/dev/null && return
+  grep -q 'Carino menu$' <<<"$titles" && return
+  carino-menu --glance >/dev/null 2>&1 &
+  glance_pid=$!
+}
+
 while :; do
   if [[ -z "$wm_pid" ]] || ! kill -0 "$wm_pid" 2>/dev/null; then
     openbox --config-file "$RC" &
@@ -103,6 +124,7 @@ while :; do
   fi
 
   check_sound
+  check_glance
 
   # A screen plugged in, turned or resized: draw the wallpaper again for its shape.
   size="$(xrandr --current 2>/dev/null | head -1)"

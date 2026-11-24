@@ -352,12 +352,67 @@ class Wallpaper(unittest.TestCase):
         self.assertIn("carino-10-daylight", self.wall("carino-10-daylight")[1])
         self.assertIn(names[0], self.wall("--next")[1])          # wraps around
 
+    def test_path_for_glance(self):
+        self.screen(2560, 1080)
+        code, out = self.wall("--path")
+        self.assertEqual((code, out.strip()), (0, "/usr/share/backgrounds/carino/2560x1080/carino-01-sharp-gold.png"))
+        self.assertNotIn("feh", out)                    # only says, shows nothing
+        self.wall("none")
+        self.assertEqual(self.wall("--path"), (0, ""))  # plain: no picture
+
     def test_every(self):
         self.screen(1920, 1080)
         self.assertIn("every=30", self.wall("--status")[1])
         self.assertEqual(self.wall("--every", "5")[0], 0)
         self.assertIn("every=5", self.wall("--status")[1])
         self.assertNotEqual(self.wall("--every", "soon")[0], 0)
+
+
+class StartScreen(unittest.TestCase):
+    """The parts of Start, the quick panel and Glance that aren't drawing."""
+
+    def setUp(self):
+        self.run = M.run
+
+    def tearDown(self):
+        M.run = self.run
+
+    def test_call_windows(self):
+        lx = ("0x01e00004  0 us.zoom.Zoom.zoom        kiosk Zoom Workplace\n"
+              "0x01e0000a  0 us.zoom.Zoom.zoom        kiosk Zoom Meeting\n"
+              "0x02200003  0 org.gnome.Epiphany.Epiphany kiosk Meeting notes - Web\n"
+              "0x02400003  0 rustdesk.rustdesk        kiosk RustDesk\n")
+        self.assertEqual(M.call_windows(lx), [("0x01e0000a", "Zoom Meeting")])   # a browser page about a meeting isn't one
+        self.assertEqual(M.call_windows(""), [])
+
+    def test_spaced_id(self):
+        self.assertEqual(M.spaced_id("123456789"), "123 456 789")
+        self.assertEqual(M.spaced_id("1234567890"), "1 234 567 890")
+        self.assertEqual(M.spaced_id(""), "")
+
+    def test_device_status_rows(self):
+        def fake(*c, **k):
+            if c[:2] == ("nmcli", "-t") and "device" in c and "wifi" not in c:
+                return True, "ethernet:connected:Wired 1"
+            if "CONNECTIVITY" in c:
+                return True, "full"
+            if c[:1] == ("pactl",) and "sinks" in c:
+                return True, json.dumps([{"name": "alsa_output.analog-stereo", "description": "(null)", "volume": {"x": {"value_percent": "40%"}}}])
+            if c[:1] == ("pactl",) and "sources" in c:
+                return True, "[]"
+            if c[:1] == ("pactl",) and "cards" in c:
+                return True, "[]"
+            if c[:2] == ("pactl", "get-default-sink"):
+                return True, "alsa_output.analog-stereo"
+            return True, ""
+        M.run = fake
+        rows = {r[1]: r for r in M.device_status()}
+        self.assertEqual(list(rows), ["Network", "Speaker", "Microphone", "Remote support"])
+        self.assertIn("Cable", rows["Network"][2])
+        self.assertEqual(rows["Speaker"][2], "Built-in speakers · 40%")   # "(null)" never shows
+        self.assertEqual(rows["Microphone"][2], "No microphone found")
+        self.assertTrue(rows["Microphone"][3])                            # marked as a problem
+        self.assertEqual(rows["Remote support"][4], "licence")
 
 
 class Theme(unittest.TestCase):

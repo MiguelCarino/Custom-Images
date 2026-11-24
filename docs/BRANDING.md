@@ -19,6 +19,21 @@
   frames with a gold border and title, the same for Alt+Tab. The menu's own dialogs are frameless cards
   with the mark, a gold edge (red for an error), a gold title and the main button in gold; the
   first-boot notice is `carino-notice` (mark, title, spinner) instead of a grey `xmessage`.
+- **Kiosk menu, tile style:** flat and square, Red Hat Display in large light weights, gold only for
+  what matters most (the main app, the chosen item, the main button). It borrows Metro's tiles and large
+  type, and keeps what Windows 8 lost people with out of it: nothing is hidden behind an edge swipe,
+  Settings keeps its menu on the left with a large back button, and every tile says in words what it
+  is and how it is. Start fills the screen: the kiosk's main app as a gold card, the other apps,
+  Browser and Settings as tiles, sound, and "This device" on the right (network, speaker, microphone,
+  remote support with the RustDesk ID), each row opening its Settings page. `KIND` in `menu.conf`
+  names the device above "Start" ("Meeting room").
+- **Quick panel (kiosk):** during a call (a Zoom meeting window) the Windows key opens a strip at the
+  right edge instead of Start, so the call stays in view: volume, microphone and sound mute, network,
+  Start, and Leave the call (closes the call's window; the app asks leave or end).
+- **Glance (kiosk):** after `GLANCE_AFTER` idle minutes (`menu.conf`, 10; 0 never), never during a
+  call or over the menu, the room shows the wallpaper with its name, a large clock, the date and the
+  device's state in words (`carino-menu --glance`, started by the session; idle time from `xssstate`).
+  Any touch or key closes it and opens Start.
 - **Motion (kiosk menu):** tiles and power buttons rise in, icons grow under the pointer, buttons fade
   between states, advanced settings slide open, dialogs fade in, and the network status pulses while
   there is no internet. GTK draws all of it; nothing needs a compositor.
@@ -73,7 +88,8 @@ answers trademark questions (legal@lists.fedoraproject.org).
 programs parse, then, in a throwaway container from the built meeting image with this tree's files
 copied over it, runs the unit tests (`tests/kiosk/unit.py`: translations, sound outputs, network
 status, hardware, check-in, licence keys, the RustDesk password, logs, wallpapers, theme) and walks
-every Start and Settings page, the dialogs and the notice in English and Spanish, saving screenshots
+every Start and Settings page (also licensed, with a RustDesk ID), the quick panel, the dialogs, the
+notice and Glance in English and Spanish, saving screenshots
 and contact sheets to `tests/kiosk/out/`. `--no-gui` skips the screenshots. Under the test's Xvfb a
 GTK program's second window paints black, so the dialogs are each drawn by their own program there
 (`tests/kiosk/dialog.py`).

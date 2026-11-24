@@ -4,8 +4,8 @@
     gui.py OUTDIR
 
 Starts the real carino-menu (as a module, so it can be driven), then shows Start, every Settings
-page (with advanced settings open), a branded message, question and error dialog, and the setup
-notice, saving a screenshot of each. Fails when the menu raises or a page doesn't appear.
+page (with advanced settings open), the quick panel, a branded message, question and error dialog,
+Glance (carino-menu --glance) and the setup notice, saving a screenshot of each. Fails when the menu raises or a page doesn't appear.
 """
 import importlib.machinery
 import importlib.util
@@ -45,6 +45,22 @@ def steps(app):
                 sw.set_active(True)
         yield f"{i + 2:02d}-{p}", show
 
+    # Licensed, in Carino mode, with a RustDesk ID: Start's status column and the Support page
+    def licensed():
+        os.makedirs(m.STATE, exist_ok=True)
+        for name, text in (("licence", "key=CARI-7K2M-4XRP-H8VT-Q9XD\ntype=online\norg=Grupo Convento\n"
+                                       "site=Meeting rooms\nstate=active\nexpires=2027-11-23\n"
+                                       "message=Licensed\n"),
+                           ("mode", "mode=carino\nmonitoring=on\n"), ("rustdesk-id", "123456789\n")):
+            with open(os.path.join(m.STATE, name), "w") as f:
+                f.write(text)
+        w.show_start()
+    yield "88-start-licensed", licensed
+    yield "89-licence-active", lambda: w.open_settings("licence")
+
+    # The quick panel: what the Windows key opens during a call
+    yield "90-quick", lambda: (w.show_quick(), w.show_all())
+
     def dialog(kind):
         # Its own program: see tests/kiosk/dialog.py
         app.dialog = subprocess.Popen([sys.executable, "-I", os.path.join(os.path.dirname(__file__), "dialog.py"),
@@ -64,6 +80,9 @@ def steps(app):
                                      "Downloading its apps. This needs an internet connection and can take "
                                      "several minutes."])))
 
+    yield "96-glance", lambda: (hide_menu(), getattr(app, "notice", None) and app.notice.terminate(),
+                                setattr(app, "glance", subprocess.Popen(["/usr/bin/carino-menu", "--glance"])))
+
 
 def drive(app):
     it = steps(app)
@@ -75,8 +94,9 @@ def drive(app):
         try:
             name, act = next(it)
         except StopIteration:
-            if getattr(app, "notice", None):
-                app.notice.terminate()
+            for p in ("notice", "glance"):
+                if getattr(app, p, None):
+                    getattr(app, p).terminate()
             app.quit()
             return False
         try:
