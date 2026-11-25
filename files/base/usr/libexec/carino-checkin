@@ -5,12 +5,14 @@ Run as root by carino-checkin.timer (daily) and right after `carino-support acti
 machine with an online licence has a token (/var/lib/carino-support/device-token); without
 one it does nothing. What it sends is what a Topo device record holds: name, make, model,
 serial, OS and image, processor, memory, storage (disks and free space), graphics, interfaces with
-addresses and MACs, gateway, DNS, the support-VPN address, and the RustDesk ID with the unattended
+addresses and MACs, gateway, DNS, the support-VPN address (Headscale or WireGuard), and the RustDesk ID with the unattended
 password Carino set for itself (Carino mode only; `carino-support remote carino`). No other password,
 no key, no file and nothing a user typed. --print shows that password as "(set)".
 
 The answer is the licence's state, kept in /var/lib/carino-support/licence for the menu and
-`carino-support status`. An expired licence only means a warning: nothing is turned off.
+`carino-support status`. An expired licence only means a warning: nothing is turned off. The answer's
+policy also says whether the machine is on Carino's support VPN and which (Headscale or WireGuard):
+the machine follows it (carino-support vpn-sync), so a client Carino moves switches at its next check-in.
 
     carino-checkin           send, and save the answer
     carino-checkin --print   show what would be sent, send nothing
@@ -29,6 +31,7 @@ import urllib.error
 import urllib.request
 
 STATE = "/var/lib/carino-support"
+SUPPORT = os.environ.get("CARINO_SUPPORT", "/usr/bin/carino-support")
 CONF = "/usr/share/carino-support/support.conf"
 
 
@@ -137,7 +140,7 @@ def host_data():
             continue
         addrs = [f"{a['local']}/{a['prefixlen']}" for a in nic.get("addr_info", [])
                  if a.get("scope") == "global" and a.get("local")]
-        if name == "tailscale0":
+        if name in ("tailscale0", "carino"):   # Carino's support VPN: Headscale or WireGuard
             v4 = [a.split("/")[0] for a in addrs if ":" not in a]
             if v4:
                 data["vpn_ip"] = v4[0]
@@ -251,6 +254,24 @@ def save_licence(answer):
     os.replace(tmp, f"{STATE}/licence")
 
 
+def follow_vpn(pol):
+    """The licence says whether this machine is on Carino's support VPN, and which one (headscale, or
+    wireguard for a client on Carino's WireGuard trial): carino-support vpn-sync makes it so, also when
+    Carino moves the client from one to the other. An older licence service sends no policy: nothing changes."""
+    if not isinstance(pol, dict) or not isinstance(pol.get("vpn"), bool) or os.getuid() != 0:
+        return
+    kind = pol.get("vpn_kind") if pol.get("vpn_kind") in ("headscale", "wireguard") else "headscale"
+    cmd = [SUPPORT, "vpn-sync"] + (["on", kind] if pol["vpn"] else ["off"])
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print(f"carino-checkin: the support VPN wasn't checked ({e})", file=sys.stderr)
+        return
+    out = (r.stdout + r.stderr).strip()
+    if out:
+        print(f"carino-checkin: {out}", file=sys.stderr if r.returncode else sys.stdout)
+
+
 def main():
     if "--rustdesk-id" in sys.argv:
         rid = rustdesk_id()
@@ -269,7 +290,8 @@ def main():
     if not token:
         print("carino-checkin: no online licence on this machine, nothing to send")
         return 0
-    url = conf().get("LICENCE_URL", "https://licence.carino.systems").rstrip("/") + "/api/checkin"
+    base = os.environ.get("CARINO_LICENCE_URL") or conf().get("LICENCE_URL", "https://licence.carino.systems")
+    url = base.rstrip("/") + "/api/checkin"
     req = urllib.request.Request(url, data=json.dumps(data).encode(), method="POST",
                                  headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"})
     try:
@@ -286,6 +308,7 @@ def main():
         return 1
     save_licence(answer)
     print(f"carino-checkin: {answer.get('message', 'sent')}")
+    follow_vpn(answer.get("policy"))
     return 0
 
 

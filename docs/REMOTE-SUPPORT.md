@@ -5,7 +5,7 @@ Every image ships the same way in for Carino support, all self-hosted and open s
 | Piece | In which images | What it does |
 |---|---|---|
 | **SSH certificates** | all (base) | The `carino-support` account logs in only with a short-lived certificate signed by Carino's support CA. It has passwordless sudo. |
-| **Support VPN** | all (base) | Fedora's open-source `tailscale` client for Carino's Headscale (`vpn.carino.systems`). Off until it is joined at handover. No logs go to Tailscale's servers. |
+| **Support VPN** | all (base) | Fedora's open-source `tailscale` client for Carino's Headscale (`vpn.carino.systems`), or plain WireGuard (`wireguard-tools`, `wg-quick@carino`) for a client on Carino's WireGuard trial. Off until joined. No logs go to Tailscale's servers. |
 | **RustDesk** | images with a screen (desktop-common) | Flatpak, preset to `rus.carino.systems` and its public key. In Carino mode it also has an unattended password made for that device (below); otherwise someone at the screen accepts each session. |
 
 Topo needs nothing on the machines: its monitor checks that they answer (ping, TCP, HTTP...).
@@ -55,6 +55,17 @@ No other password, no key, no file and nothing a user typed. `sudo carino-suppor
 what is sent) shows exactly that. The admin exports it per site as a Topo file; its devices have
 stable ids (`cl-<tenant>-<machine>`), so importing a newer export into the same Topo network updates
 them, and each carries a ping check on its support-VPN address.
+
+**Headscale or WireGuard.** The licence service decides per client (its console: *Move to WireGuard*;
+beelink `docs/WIREGUARD-TRIAL.md`). Activation sends the machine's WireGuard public key (made on the machine,
+root-only in `/var/lib/carino-support/wg-private.key`; the private key never leaves it) and joins whichever
+the answer gives: a one-time Headscale key, or the machine's WireGuard address with the hub's settings
+(written to `/etc/wireguard/carino.conf`, kept up by `wg-quick@carino`). A licence with the VPN off
+activates without it. After every check-in `carino-checkin` reads the licence's policy and runs
+`carino-support vpn-sync on headscale|wireguard` or `off`, so a client Carino moves switches at its next
+check-in (leaving the other VPN), and the VPN follows the licence being turned off or on. Removing the
+licence leaves both and deletes the WireGuard key. SSH from the WireGuard range (`10.214.0.0/15`, inside
+10.0.0.0/8) takes a key or support certificate, never a password, like the rest of the VPN.
 
 Technicians can still join a device by hand with a raw Headscale key:
 `sudo headscale preauthkeys create -u <user id> -e 1h`, then `sudo carino-support join <key> <name>`.

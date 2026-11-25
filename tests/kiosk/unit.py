@@ -313,6 +313,168 @@ class LicenceKey(unittest.TestCase):
         self.assertEqual(M.format_key(""), "")
 
 
+class SupportVPN(unittest.TestCase):
+    """carino-support activate / check-in / remove against a stand-in licence service that answers as Carino's
+    does for a client on Headscale, on WireGuard, or with the VPN off. systemctl, tailscale and wg are stand-ins
+    that record what they are asked (no systemd in the container)."""
+    B32 = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+    WG = {"address": "10.215.3.7/32", "server_public_key": "S" * 43 + "=", "endpoint": "vpn.carino.systems:51820",
+          "allowed_ips": "10.214.0.0/15", "keepalive": 25}
+
+    @classmethod
+    def key(cls):
+        import hashlib
+        body = "CARI" + "ABCDEFGHJKMNPQR"
+        return body + cls.B32[int(hashlib.sha256(body.encode()).hexdigest()[:2], 16) % 32]
+
+    def setUp(self):
+        import http.server
+        import threading
+        self.tmp = tempfile.mkdtemp()
+        self.bin = os.path.join(self.tmp, "bin")
+        os.makedirs(self.bin)
+        log = os.path.join(self.tmp, "calls")
+        fake_bin(self.bin, "systemctl", f'echo "systemctl $*" >> {log}\nu=${{@: -1}}\n'
+                 f'case "$*" in *is-active*|*is-enabled*) [ -e {self.tmp}/on-$u ] ;; '
+                 f'*--now*disable*|disable*--now*) rm -f {self.tmp}/on-$u ;; '
+                 f'*restart*|*enable*--now*|*start*) touch {self.tmp}/on-$u ;; esac')
+        fake_bin(self.bin, "tailscale", f'echo "tailscale $*" >> {log}\ncase "$1" in '
+                 'up) mkdir -p /var/lib/tailscale; echo x > /var/lib/tailscale/tailscaled.state ;; '
+                 'logout) rm -f /var/lib/tailscale/tailscaled.state ;; ip) echo 100.64.0.9 ;; '
+                 'status) echo \'{"BackendState":"Running"}\' ;; esac')
+        fake_bin(self.bin, "wg", 'case "$1" in genkey) head -c 32 /dev/urandom | base64 ;; '
+                 'pubkey) sha256sum | head -c 64 | xxd -r -p | base64 ;; esac')
+        fake_bin(self.bin, "systemd-run", "true")
+        self.seen, self.vpn = [], {"kind": "headscale", "on": True}
+        test = self
+
+        class Licence(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+                test.seen.append((self.path, body))
+                kind, on = test.vpn["kind"], test.vpn["on"]
+                if self.path == "/api/activate":
+                    out = {"org": "Grupo Convento", "site": "Rooms", "expires": "2027-11-23", "state": "active",
+                           "message": "Licensed", "token": "tok-123", "device": "d1", "authkey": None}
+                    if on and kind == "headscale":
+                        out["authkey"] = "hskey-1"
+                    elif on and body.get("wg_public_key"):
+                        out["wireguard"] = test.WG
+                elif self.path == "/api/vpn":
+                    out = {"wireguard": test.WG} if kind == "wireguard" else {"authkey": "hskey-2"}
+                else:   # check-in
+                    out = {"state": "active", "message": "Licensed", "policy": {"vpn": on, "vpn_kind": kind}}
+                data = json.dumps(out).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(data)
+
+        self.srv = http.server.HTTPServer(("127.0.0.1", 0), Licence)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        url = f"http://127.0.0.1:{self.srv.server_port}"
+        self.env = dict(os.environ, PATH=self.bin + ":" + os.environ["PATH"], CARINO_LICENCE_URL=url)
+        os.makedirs(KIOSK_RD, exist_ok=True)
+        with open(os.path.join(KIOSK_RD, "RustDesk.toml"), "w") as f:
+            f.write("id = '987654321'\n")
+
+    def tearDown(self):
+        sh(SUPPORT, "remove", "--yes", env=self.env)   # while the stand-in still answers its release
+        self.srv.shutdown()
+        self.srv.server_close()
+        for f in ("/etc/wireguard/carino.conf", "/var/lib/tailscale/tailscaled.state"):
+            try:
+                os.remove(f)
+            except OSError:
+                pass
+        for f in ("licence", "device-token", "mode", "wg-private.key", "rustdesk-password"):
+            try:
+                os.remove(os.path.join(STATE, f))
+            except OSError:
+                pass
+        shutil.rmtree(self.tmp)
+
+    def calls(self):
+        try:
+            with open(os.path.join(self.tmp, "calls")) as f:
+                return f.read()
+        except OSError:
+            return ""
+
+    def activate(self):
+        code, out = sh(SUPPORT, "activate", self.key(), "--yes", env=self.env)
+        self.assertEqual(code, 0, out)
+        return out
+
+    def wg_conf(self):
+        with open("/etc/wireguard/carino.conf") as f:
+            return f.read()
+
+    def test_headscale_client(self):
+        self.activate()
+        self.assertIn("tailscale up --login-server https://vpn.carino.systems --authkey hskey-1", self.calls())
+        self.assertFalse(os.path.exists("/etc/wireguard/carino.conf"))
+        self.assertIn("wg_public_key", self.seen[0][1])   # offered, the service ignores it for Headscale
+
+    def test_wireguard_client(self):
+        self.vpn["kind"] = "wireguard"
+        self.activate()
+        conf, key = self.wg_conf(), open(os.path.join(STATE, "wg-private.key")).read().strip()
+        self.assertIn(f"PrivateKey = {key}", conf)
+        self.assertIn("Address = 10.215.3.7/32", conf)
+        self.assertIn("Endpoint = vpn.carino.systems:51820", conf)
+        self.assertNotIn(key, json.dumps(self.seen))              # the private key never leaves the machine
+        self.assertEqual(stat.S_IMODE(os.stat("/etc/wireguard/carino.conf").st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(os.stat(os.path.join(STATE, "wg-private.key")).st_mode), 0o600)
+        self.assertIn("systemctl restart wg-quick@carino.service", self.calls())
+        self.assertNotIn("tailscale up", self.calls())
+
+    def test_vpn_off_still_activates(self):
+        self.vpn["on"] = False
+        out = self.activate()
+        self.assertIn("not on Carino's support VPN", out)
+        self.assertNotIn("tailscale up", self.calls())
+        self.assertFalse(os.path.exists("/etc/wireguard/carino.conf"))
+        self.assertTrue(os.path.exists(os.path.join(STATE, "device-token")))
+
+    def test_client_moved_to_wireguard_and_removed(self):
+        self.activate()                                           # on Headscale
+        self.vpn["kind"] = "wireguard"                            # Carino moves the client
+        code, out = sh(CHECKIN, env=self.env)
+        self.assertEqual(code, 0, out)
+        self.assertIn("tailscale logout", self.calls())
+        self.assertIn("Address = 10.215.3.7/32", self.wg_conf())
+        self.assertEqual(self.seen[-1][0], "/api/vpn")
+        self.assertIn("public_key", self.seen[-1][1])
+        n = len(self.seen)
+        sh(CHECKIN, env=self.env)                                 # already on it: no new key asked for
+        self.assertEqual([p for p, _b in self.seen[n:]], ["/api/checkin"])
+        self.vpn["on"] = False                                    # the licence turns the VPN off
+        sh(CHECKIN, env=self.env)
+        self.assertFalse(os.path.exists("/etc/wireguard/carino.conf"))
+        self.vpn["on"] = True
+        sh(CHECKIN, env=self.env)                                 # and back on
+        self.assertTrue(os.path.exists("/etc/wireguard/carino.conf"))
+        code, out = sh(SUPPORT, "remove", "--yes", env=self.env)
+        self.assertEqual(code, 0, out)
+        self.assertFalse(os.path.exists("/etc/wireguard/carino.conf"))
+        self.assertFalse(os.path.exists(os.path.join(STATE, "wg-private.key")))
+
+    def test_no_ssh_passwords_from_the_wireguard_vpn(self):
+        subprocess.run(["ssh-keygen", "-A"], capture_output=True)
+        def pw(addr):
+            r = subprocess.run(["sshd", "-T", "-C", f"addr={addr},user=carino-support,host=x,laddr=10.0.0.1,lport=22"],
+                               capture_output=True, text=True)
+            return next((ln.split()[1] for ln in r.stdout.splitlines() if ln.lower().startswith("passwordauthentication")), r.stderr)
+        self.assertEqual(pw("10.214.1.5"), "no")    # Carino staff over WireGuard: key or certificate
+        self.assertEqual(pw("10.215.3.7"), "no")
+        self.assertEqual(pw("192.168.0.20"), "yes")  # the local network keeps passwords
+        self.assertEqual(pw("203.0.113.9"), "no")
+
+
 class Wallpaper(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()

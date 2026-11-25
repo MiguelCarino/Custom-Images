@@ -29,6 +29,7 @@
 #   carino-support checkin [--print]       send this machine's host data to Carino now
 #                                          (--print: show it, send nothing)
 #   carino-support join VPNKEY [NAME]      technicians: join the VPN with a raw Headscale key
+#   carino-support vpn-sync on KIND|off    carino-checkin: follow the licence's VPN (headscale or wireguard)
 #   carino-support off | on                same as "remote none" | "remote carino --yes"
 #   carino-support logs [WHAT] [LINES]     this boot's system log (read only), newest last.
 #                                          WHAT: problems (default: warnings and errors), all,
@@ -46,6 +47,7 @@ ACCOUNT=carino-support
 RUSTDESK_ID=com.rustdesk.RustDesk
 # shellcheck source=/dev/null
 . "$CONF"
+LICENCE_URL=${CARINO_LICENCE_URL:-$LICENCE_URL}   # tests: a stand-in licence service
 ACTIVATE_URL=${ACTIVATE_URL:-$LICENCE_URL/api/activate}
 
 need_root() {
@@ -167,13 +169,16 @@ rustdesk_password() {   # rustdesk_password on|off
 carino_access() {   # carino_access on|off: the SSH support account and the VPN
   if [[ $1 == on ]]; then
     chage -E -1 "$ACCOUNT"
-    if [[ -s /var/lib/tailscale/tailscaled.state ]]; then
+    if [[ -s $WG_CONF ]]; then
+      systemctl enable --now wg-quick@carino.service   # WireGuard (the client is on Carino's trial)
+    elif [[ -s /var/lib/tailscale/tailscaled.state ]]; then
       systemctl enable --now tailscaled.service   # reconnects by itself
     fi
   else
     chage -E 0 "$ACCOUNT"
     pkill -u "$ACCOUNT" 2>/dev/null || true
     systemctl disable --now tailscaled.service 2>/dev/null || true
+    systemctl disable --now wg-quick@carino.service 2>/dev/null || true   # its settings stay, for "on"
   fi
 }
 
@@ -227,6 +232,76 @@ vpn_join() {   # vpn_join HEADSCALE_KEY NAME
   tailscale up --login-server "$VPN_URL" --authkey "$1" --hostname "$2" --accept-dns=false --reset
 }
 
+# Carino's support VPN is Headscale (tailscale) or, for a client Carino moved to its WireGuard trial,
+# plain WireGuard. The licence service decides (the policy's vpn_kind) and its answers carry either a
+# one-time Headscale key or this machine's WireGuard address with the hub's settings. For WireGuard
+# the machine makes its own key: only the public half is sent. wg-quick@carino keeps the tunnel up.
+WG_CONF=/etc/wireguard/carino.conf
+WG_KEY=$STATE/wg-private.key
+
+wg_public() {   # this machine's WireGuard public key; the private one is made once, root-only
+  command -v wg >/dev/null || return 1
+  if [[ ! -s $WG_KEY ]]; then
+    (umask 077; wg genkey > "$WG_KEY")
+  fi
+  wg pubkey < "$WG_KEY"
+}
+
+wg_join() {   # wg_join JSON: {address, server_public_key, endpoint, allowed_ips, keepalive}
+  local addr spk ep aips ka tmp
+  addr=$(jq -r '.address // empty' <<<"$1") spk=$(jq -r '.server_public_key // empty' <<<"$1")
+  ep=$(jq -r '.endpoint // empty' <<<"$1") aips=$(jq -r '.allowed_ips // empty' <<<"$1")
+  ka=$(jq -r '.keepalive // 25' <<<"$1")
+  [[ $addr =~ ^[0-9.]+/[0-9]{1,2}$ && $spk =~ ^[A-Za-z0-9+/]{43}=$ && $ep =~ ^[A-Za-z0-9.-]+:[0-9]{1,5}$ &&
+     $aips =~ ^[0-9./,\ ]+$ && $ka =~ ^[0-9]{1,3}$ ]] || { echo "Carino's WireGuard settings look wrong" >&2; return 1; }
+  [[ -s $WG_KEY ]] || { echo "this machine has no WireGuard key" >&2; return 1; }
+  install -d -m 700 /etc/wireguard
+  tmp=$(mktemp)
+  {
+    echo "# Carino's support VPN (WireGuard). Written by carino-support; changes are replaced."
+    printf '[Interface]\nPrivateKey = %s\nAddress = %s\n\n[Peer]\nPublicKey = %s\nEndpoint = %s\nAllowedIPs = %s\nPersistentKeepalive = %s\n' \
+      "$(cat "$WG_KEY")" "$addr" "$spk" "$ep" "$aips" "$ka"
+  } > "$tmp"
+  install -m 600 "$tmp" "$WG_CONF"
+  rm -f "$tmp"
+  systemctl enable wg-quick@carino.service >/dev/null 2>&1 || true
+  systemctl restart wg-quick@carino.service
+}
+
+wg_leave() {
+  systemctl disable --now wg-quick@carino.service >/dev/null 2>&1 || true
+  rm -f "$WG_CONF"
+}
+
+hs_leave() {   # leave Headscale: logged out, so the node goes
+  if systemctl is-active --quiet tailscaled.service; then
+    tailscale logout 2>/dev/null || true
+  fi
+  systemctl disable --now tailscaled.service >/dev/null 2>&1 || true
+}
+
+vpn_from_answer() {   # vpn_from_answer JSON NAME: join the VPN the service's answer gives; 2: none for this machine
+  if jq -e '.wireguard | objects' <<<"$1" >/dev/null 2>&1; then
+    hs_leave
+    wg_join "$(jq -c .wireguard <<<"$1")"
+  elif [[ -n $(jq -r '.authkey // empty' <<<"$1") ]]; then
+    wg_leave
+    vpn_join "$(jq -r .authkey <<<"$1")" "$2"
+  else
+    return 2
+  fi
+}
+
+vpn_address() {   # the machine's address on Carino's VPN, whichever it is ("" when not on it)
+  local ip=""
+  if systemctl is-active --quiet wg-quick@carino.service; then
+    ip=$(ip -4 -o addr show dev carino 2>/dev/null | awk '{ print $4; exit }')
+    [[ -n $ip ]] && echo "${ip%/*} (WireGuard)"
+  elif systemctl is-active --quiet tailscaled.service && ip=$(tailscale ip -4 2>/dev/null | head -1) && [[ -n $ip ]]; then
+    echo "$ip"
+  fi
+}
+
 # ---------------------------------------------------------------- commands
 YES=0
 REPLACE=""
@@ -262,11 +337,8 @@ case "${1:-status}" in
     if [[ -n $(get licence key) && $(get licence type) == online ]]; then
       echo "Monitoring:       $([[ $(get mode monitoring) == off ]] && echo "off" || echo "on (daily check-in)")"
     fi
-    if systemctl is-active --quiet tailscaled.service && ip=$(tailscale ip -4 2>/dev/null | head -1) && [[ -n $ip ]]; then
-      echo "Support VPN:      connected as $ip"
-    else
-      echo "Support VPN:      not connected"
-    fi
+    vip=$(vpn_address)
+    echo "Support VPN:      ${vip:+connected as }${vip:-not connected}"
     ;;
   activate)
     need_root activate
@@ -286,12 +358,15 @@ case "${1:-status}" in
  - Carino Systems will be able to connect to help at any time, without someone accepting at the screen: through RustDesk with a password made for this device that only Carino receives, and over SSH on Carino's private support network;
  - once a day it sends Carino its details: name, make, model, serial number, processor, memory, storage, graphics, system version, network addresses, and the RustDesk ID and password. Never your files or anything typed.
 Both can be turned off at any time in Settings › Remote support."
+    # This machine's WireGuard public key, for a client on Carino's WireGuard VPN (ignored otherwise).
+    wgpub=$(wg_public 2>/dev/null || true)
     ask_carino() {   # sets code and resp
       local out
       out=$(mktemp)
       code=$(curl -sS -m 30 -o "$out" -w '%{http_code}' -H 'Content-Type: application/json' \
-        --data "$(jq -cn --arg key "$pk" --arg host "$name" --arg replace "$REPLACE" \
-                 '{key: $key, host: $host} + (if $replace != "" then {replace: $replace} else {} end)')" \
+        --data "$(jq -cn --arg key "$pk" --arg host "$name" --arg replace "$REPLACE" --arg wg "$wgpub" \
+                 '{key: $key, host: $host} + (if $replace != "" then {replace: $replace} else {} end)
+                  + (if $wg != "" then {wg_public_key: $wg} else {} end)')" \
         "$ACTIVATE_URL" 2>/dev/null) || code=000
       resp=$(cat "$out"); rm -f "$out"
     }
@@ -326,8 +401,8 @@ Both can be turned off at any time in Settings › Remote support."
     [[ $code == 200 ]] || die "Carino refused the key: $(jq -r '.error // "unknown reason"' <<<"$resp" 2>/dev/null || echo "error $code")"
     clean() { jq -r "$1 // empty" <<<"$resp" | tr -d '\n=' | head -c 200; }
     org=$(clean .org) site=$(clean .site) expires=$(clean .expires) state=$(clean .state) message=$(clean .message)
-    authkey=$(jq -r '.authkey // empty' <<<"$resp") token=$(jq -r '.token // empty' <<<"$resp")
-    [[ -n $authkey && -n $token ]] || die "Carino's answer was incomplete; try again."
+    token=$(jq -r '.token // empty' <<<"$resp")
+    [[ -n $token ]] || die "Carino's answer was incomplete; try again."
     # The machine's own token for its daily check-in; root only.
     (umask 077; printf '%s\n' "$token" > "$STATE/device-token")
     write_lic() {
@@ -339,7 +414,19 @@ Both can be turned off at any time in Settings › Remote support."
     # Everything the licence sets up, in order: the support VPN (a failed join can be retried with
     # the same key: Carino counts one seat per machine name), Carino support mode (RustDesk via
     # rus.carino.systems, the SSH support account), then the first check-in (host data for monitoring).
-    vpn_join "$authkey" "$name" || die "activated, but joining Carino's VPN failed. Try again; it won't use another seat."
+    # Headscale or WireGuard, whichever the client uses; none when its licence has the VPN off.
+    vpn_note="" rc=0
+    vpn_from_answer "$resp" "$name" || rc=$?
+    if (( rc == 2 )); then
+      werr=$(jq -r '.wireguard_error // empty' <<<"$resp" | head -c 200)
+      if [[ -n $werr ]]; then
+        vpn_note=" The support VPN isn't connected: $werr."
+      else
+        vpn_note=" This device is not on Carino's support VPN (its licence has it off)."
+      fi
+    elif (( rc != 0 )); then
+      die "activated, but joining Carino's VPN failed. Try again; it won't use another seat."
+    fi
     write_lic "$message"
     set_mode carino
     set_monitoring on
@@ -357,7 +444,7 @@ Both can be turned off at any time in Settings › Remote support."
       # No RustDesk ID yet: check in again later instead of waiting for tomorrow.
       systemd-run --quiet --on-active=10min --unit=carino-checkin-soon /usr/libexec/carino-checkin >/dev/null 2>&1 || true
     fi
-    echo "Activated for $org ($site). Carino support and monitoring are on. $message"
+    echo "Activated for $org ($site). Carino support and monitoring are on. $message$vpn_note"
     ;;
   licence|license)
     "$0" status | head -1
@@ -386,9 +473,9 @@ Both can be turned off at any time in Settings › Remote support."
         *) note=" Carino couldn't be told (no connection): ask Carino to remove this device so its place on the licence is freed." ;;
       esac
     fi
-    if systemctl is-active --quiet tailscaled.service; then
-      tailscale logout 2>/dev/null || true
-    fi
+    hs_leave
+    wg_leave
+    rm -f "$WG_KEY"
     set_mode none
     set_monitoring off
     systemctl disable --now carino-checkin.timer >/dev/null 2>&1 || true
@@ -422,6 +509,46 @@ Both can be turned off at any time in Settings › Remote support."
       *) die "usage: carino-support remote carino|public|none|custom HOST KEY" ;;
     esac
     echo "Remote support: $(describe_mode "$2")"
+    ;;
+  vpn-sync)
+    # carino-checkin, after each check-in: make the VPN match the licence's policy. on KIND (headscale or
+    # wireguard) joins that one if this machine isn't on it (a client Carino moved, or the VPN turned back
+    # on); off leaves both. Only in Carino support mode, with an online licence.
+    need_root vpn-sync
+    [[ $(get mode mode) == carino && -s $STATE/device-token ]] || exit 0
+    case ${2:-} in
+      off)
+        if [[ -s $WG_CONF ]] || systemctl is-enabled --quiet tailscaled.service 2>/dev/null; then
+          hs_leave
+          wg_leave
+          echo "Left Carino's support VPN (the licence has it off)."
+        fi
+        ;;
+      on)
+        kind=${3:-headscale}
+        if [[ $kind == wireguard && -s $WG_CONF ]]; then
+          systemctl is-active --quiet wg-quick@carino.service || systemctl restart wg-quick@carino.service
+          exit 0
+        fi
+        if [[ $kind == headscale && ! -s $WG_CONF ]] && [[ -s /var/lib/tailscale/tailscaled.state ]] &&
+           tailscale status --json 2>/dev/null | jq -e '.BackendState | IN("Running", "Stopped")' >/dev/null; then
+          exit 0
+        fi
+        body="{}"
+        if [[ $kind == wireguard ]]; then
+          wgpub=$(wg_public) || die "WireGuard isn't installed on this device"
+          body=$(jq -cn --arg k "$wgpub" '{public_key: $k}')
+        fi
+        out=$(mktemp)
+        code=$(curl -sS -m 30 -o "$out" -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+          -H "Authorization: Bearer $(cat "$STATE/device-token")" --data "$body" "$LICENCE_URL/api/vpn" 2>/dev/null) || code=000
+        resp=$(cat "$out"); rm -f "$out"
+        [[ $code == 200 ]] || die "Carino didn't give a VPN key: $(jq -r '.error // empty' <<<"$resp" 2>/dev/null || true) ($code)"
+        vpn_from_answer "$resp" "$(hostname -s)" || die "couldn't join Carino's support VPN"
+        echo "On Carino's support VPN: $(vpn_address)"
+        ;;
+      *) die "usage: carino-support vpn-sync on headscale|wireguard | off" ;;
+    esac
     ;;
   join)
     need_root join
