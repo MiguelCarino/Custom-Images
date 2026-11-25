@@ -64,7 +64,7 @@ therefore still a claim.
 
 ## Quickstart
 
-Requires bash and podman (ISO builds additionally need `sudo`).
+Needs a Linux host with bash and podman: see [Dependencies per platform](#dependencies-per-platform).
 
 ```bash
 ./build.sh list                          # catalog: image, DE, description, pin reason
@@ -78,6 +78,28 @@ Already on a Fedora bootc/Atomic install? Adopt an image in place — no reinsta
 
 ```bash
 sudo bootc switch <ref>      # registry refs coming soon; ISO is only for bare-metal first installs
+```
+
+## Dependencies per platform
+
+Images are built on Linux only: macOS and Windows are not build hosts. `bootc` is not needed on the
+build host either: it runs inside each build (`bootc container lint`) and on the installed machines.
+
+| | Build the images | Installer ISOs | Kiosk tests (`tests/kiosk/run.sh`) |
+|---|---|---|---|
+| **Linux** | bash 4+, rootless podman, tens of GB free for container storage (the `llms` layer alone is 8–9 GB); `make` optional. Pulls `quay.io/fedora/fedora-bootc:45` | the built image, plus `sudo` for rootful, privileged podman. Pulls `quay.io/centos-bootc/bootc-image-builder` | podman, Python 3 and a built `carino-meeting` (`./build.sh build meeting`). Pulls `docker.io/koalaman/shellcheck` |
+| **macOS** | not a build host | not a build host | not run here |
+| **Windows** | not a build host | not a build host | not run here |
+
+`tools/check-drift.sh` wants a SimpleSetup checkout beside this one (`../SimpleSetup`, or
+`CARINO_SETUP`). `tools/carino-connect` runs on a Linux support workstation with the OpenSSH client,
+on the support VPN.
+
+```
+# Fedora Workstation (Atomic and bootc hosts have podman already: run build.sh on the host, not in a toolbox)
+sudo dnf install podman make python3 git-core
+# Debian / Ubuntu
+sudo apt install podman make python3 git
 ```
 
 ## Documentation
