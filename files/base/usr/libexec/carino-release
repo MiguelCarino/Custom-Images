@@ -50,6 +50,16 @@ ln -sf ../usr/lib/os-release /etc/os-release
 # family. Its text is what they show: "Generic release 45 (Generic)" becomes ours.
 echo "Carino Images release $version" > /usr/lib/fedora-release
 
+# dnf's COPR plugin picks the repo's chroot from os-release's ID, and COPR doesn't
+# know "carino" (it asks for fedora-%{releasever}: HTTP 400). Its vendor config
+# says which distribution this is; the repo files it writes still follow $releasever.
+mkdir -p /usr/share/dnf/plugins
+cat > /usr/share/dnf/plugins/copr.vendor.conf <<VND
+[main]
+distribution = fedora
+releasever = $version
+VND
+
 # Nothing from Fedora's identity may be left behind.
 if rpm -qa | grep -E '^fedora-(release|logos)'; then
   echo "carino-release: Fedora release or logo packages still installed" >&2
