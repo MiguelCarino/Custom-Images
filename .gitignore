@@ -4,3 +4,5 @@ output/
 __pycache__/
 *.pyc
 tests/kiosk/out/
+# The Carino Support program, put here by the build (lib/carino-support.sh): never committed.
+/files/base/usr/bin/carino-support

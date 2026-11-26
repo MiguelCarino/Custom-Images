@@ -23,6 +23,8 @@ source "${SCRIPT_DIR}/lib/common.sh"
 source "${SCRIPT_DIR}/lib/generate.sh"
 # shellcheck source=lib/blueprint.sh
 source "${SCRIPT_DIR}/lib/blueprint.sh"
+# shellcheck source=lib/carino-support.sh
+source "${SCRIPT_DIR}/lib/carino-support.sh"
 
 # ---------------------------------------------------------------------------
 # Usage
@@ -177,6 +179,10 @@ cmd_build() {
   # Plain assignment so build_order's die() propagates under set -e
   # (a `for layer in $(...)` substitution would swallow the failure).
   layers="$(build_order "${purposes[@]}")"
+  # The base layer carries the Carino Support program (lib/carino-support.sh).
+  if grep -qx base <<<"$layers"; then
+    stage_carino_support
+  fi
   for layer in $layers; do
     emit_layer_containerfile "$layer"
     ref="$(layer_image_ref "$layer")"

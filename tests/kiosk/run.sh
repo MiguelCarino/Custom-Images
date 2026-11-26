@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tests/kiosk/run.sh — test the kiosk's own programs (carino-menu, carino-support, carino-checkin,
+# tests/kiosk/run.sh — test the kiosk's own programs (carino-menu, the Carino Support program,
 # carino-wallpaper, carino-notice, the session, the openbox theme) against this working tree.
 #
 #   tests/kiosk/run.sh            lint + unit tests + screenshots of every page (English, Spanish)
@@ -39,6 +39,27 @@ done
 echo "ok: ${#pys[@]} programs parse"
 
 podman image exists "$IMAGE" || { echo "no $IMAGE: build it first (./build.sh build meeting)"; exit 1; }
+
+# The Carino Support program (lib/carino-support.sh): built from the carino-support checkout next to this repo
+# when there is one (CARINO_SUPPORT_SRC), so a change to either is tested together; else the pinned release.
+say "Carino Support program"
+# info, die and SCRIPT_DIR are what lib/carino-support.sh uses (build.sh's lib/common.sh has them there).
+# shellcheck disable=SC2329
+info() { echo "$*"; }
+# shellcheck disable=SC2329
+die() { echo "$*" >&2; exit 1; }
+# shellcheck disable=SC2034
+SCRIPT_DIR=$ROOT
+# shellcheck source=/dev/null
+source "$ROOT/lib/carino-support.sh"
+if [[ -z ${CARINO_SUPPORT_SRC:-}${CARINO_SUPPORT_BIN:-} && -f $ROOT/../carino-support/go.mod ]]; then
+  CARINO_SUPPORT_SRC=$ROOT/../carino-support
+fi
+if [[ -z ${CARINO_SUPPORT_SRC:-}${CARINO_SUPPORT_BIN:-} ]]; then
+  # shellcheck source=/dev/null
+  source "$ROOT/config/build.conf"
+fi
+stage_carino_support
 mkdir -p "$OUT"
 say "Unit tests and screenshots in $IMAGE"
 podman run --rm --privileged --security-opt label=disable \

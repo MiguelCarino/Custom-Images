@@ -9,9 +9,11 @@ Glance (carino-menu --glance) and the setup notice, saving a screenshot of each.
 """
 import importlib.machinery
 import importlib.util
+import json
 import os
 import subprocess
 import sys
+import time
 import traceback
 
 OUT = sys.argv[1]
@@ -54,6 +56,17 @@ def steps(app):
                            ("mode", "mode=carino\nmonitoring=on\n"), ("rustdesk-id", "123456789\n")):
             with open(os.path.join(m.STATE, name), "w") as f:
                 f.write(text)
+        # What the Carino Support program keeps (root-only), as after activating and a check-in
+        on = {"remote": True, "vpn": True, "monitoring": True, "backup": False}
+        state = {"key": "CARI-7K2M-4XRP-H8VT-Q9XD", "token": "tok", "device": "d1", "kind": "appliance",
+                 "type": "online", "mode": "carino", "org": "Grupo Convento", "site": "Meeting rooms",
+                 "expires": "2027-11-23", "state": "active", "message": "Licensed",
+                 "checked": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                 "policy": {"support": "active", "offered": on, "agreed": on, "remote": True, "vpn": True,
+                            "vpn_kind": "headscale", "monitoring": True, "backup": {"on": False}},
+                 "consent": dict(on, at="2026-11-26T00:00:00Z", text_version="2026-11-24")}
+        with open(os.path.join(m.STATE, "state.json"), "w") as f:
+            json.dump(state, f)
         w.show_start()
     yield "88-start-licensed", licensed
     yield "89-licence-active", lambda: w.open_settings("licence")

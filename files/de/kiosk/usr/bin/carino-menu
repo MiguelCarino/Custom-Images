@@ -2005,7 +2005,9 @@ class Menu(Gtk.ApplicationWindow):
     def run_activate(self, key, isolated, replace=None):
         """Activate; when every device of the licence is in use, ask which one this device replaces."""
         self.lic_text.set_text("Activating… this takes up to a minute.")
-        cmd = ["carino-support", "activate", key, "--yes"] + (["--replace", replace] if replace else [])
+        # What the dialog above asked: remote support (RustDesk and SSH), the support VPN, monitoring. Not backup.
+        cmd = (["carino-support", "activate", key, "--agree", "remote,vpn,monitoring"]
+               + (["--replace", replace] if replace else []))
 
         def done(res):
             ok, out = res

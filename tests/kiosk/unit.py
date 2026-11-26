@@ -23,7 +23,6 @@ import xml.etree.ElementTree as ET
 MENU = "/usr/bin/carino-menu"
 I18N = "/usr/share/carino-kiosk/i18n"
 SUPPORT = "/usr/bin/carino-support"
-CHECKIN = "/usr/libexec/carino-checkin"
 WALLPAPER = "/usr/libexec/carino-wallpaper"
 STATE = "/var/lib/carino-support"
 KIOSK_RD = "/var/home/kiosk/.var/app/com.rustdesk.RustDesk/config/rustdesk"
@@ -213,96 +212,6 @@ class Hardware(unittest.TestCase):
         for k in ("Processor", "Memory", "Storage free", "Running for"):
             self.assertIn(k, keys)
 
-    def test_checkin_print(self):
-        code, out = sh(CHECKIN, "--print")
-        self.assertEqual(code, 0, out)
-        d = json.loads(out)
-        for k in ("host", "os", "cpu", "ram_gb", "storage", "interfaces"):
-            self.assertIn(k, d)
-        self.assertGreater(d["cpu"]["threads"], 0)
-        self.assertGreater(d["ram_gb"], 0)
-
-
-class Support(unittest.TestCase):
-    """carino-support as root, on this container's throwaway state."""
-
-    def setUp(self):
-        os.makedirs(STATE, exist_ok=True)
-        os.makedirs(KIOSK_RD, exist_ok=True)
-        with open(os.path.join(KIOSK_RD, "RustDesk.toml"), "w") as f:
-            f.write("id = '987654321'\nsalt = 'x'\n\n[keys_confirmed]\n")
-        shutil.chown(KIOSK_RD, "kiosk", "kiosk")
-        shutil.chown("/var/home/kiosk", "kiosk", "kiosk")   # as on a device: its home is its own
-
-    def tearDown(self):
-        sh(SUPPORT, "remote", "none")
-        for f in ("licence", "rustdesk-password"):
-            try:
-                os.remove(os.path.join(STATE, f))
-            except OSError:
-                pass
-
-    def licence(self, kind="online"):
-        with open(os.path.join(STATE, "licence"), "w") as f:
-            f.write(f"key=CARI-TEST\ntype={kind}\nstate=active\n")
-
-    def test_bad_key_refused_offline(self):
-        code, out = sh(SUPPORT, "activate", "CARI-AAAA-BBBB-CCCC-DDDD", "--yes")
-        self.assertNotEqual(code, 0)
-        self.assertIn("not valid", out)
-
-    def test_remote_needs_licence(self):
-        code, out = sh(SUPPORT, "remote", "carino", "--yes")
-        self.assertNotEqual(code, 0)
-
-    def test_rustdesk_password_lifecycle(self):
-        self.licence()
-        code, out = sh(SUPPORT, "remote", "carino", "--yes")
-        self.assertEqual(code, 0, out)
-        pw = open(os.path.join(STATE, "rustdesk-password")).read()
-        self.assertRegex(pw, r"^[A-Za-z0-9]{16}$")
-        self.assertEqual(stat.S_IMODE(os.stat(os.path.join(STATE, "rustdesk-password")).st_mode), 0o600)
-        toml = open(os.path.join(KIOSK_RD, "RustDesk.toml")).read()
-        self.assertTrue(toml.startswith(f"password = '{pw}'\n"), toml)
-        self.assertIn("id = '987654321'", toml)
-        self.assertFalse(os.path.exists("/etc/skel/.var/app/com.rustdesk.RustDesk/config/rustdesk/RustDesk.toml")
-                         and "password" in open("/etc/skel/.var/app/com.rustdesk.RustDesk/config/rustdesk/RustDesk.toml").read())
-        # The same password on a second run; masked in --print
-        sh(SUPPORT, "remote", "carino", "--yes")
-        self.assertEqual(open(os.path.join(STATE, "rustdesk-password")).read(), pw)
-        d = json.loads(sh(CHECKIN, "--print")[1])
-        self.assertEqual(d.get("rustdesk_password"), "(set)")
-        self.assertEqual(d.get("rustdesk_id"), "987654321")
-        # Leaving Carino mode removes it everywhere
-        code, out = sh(SUPPORT, "remote", "none")
-        self.assertEqual(code, 0, out)
-        self.assertFalse(os.path.exists(os.path.join(STATE, "rustdesk-password")))
-        self.assertNotIn("password", open(os.path.join(KIOSK_RD, "RustDesk.toml")).read())
-        self.assertNotIn("rustdesk_password", json.loads(sh(CHECKIN, "--print")[1]))
-
-    def test_rustdesk_id_encrypted(self):
-        # RustDesk 1.2+ keeps the ID encrypted (enc_id): carino-checkin asks RustDesk (--get-id), as the
-        # kiosk account, and keeps the answer for when RustDesk can't be asked.
-        with open(os.path.join(KIOSK_RD, "RustDesk.toml"), "w") as f:
-            f.write("enc_id = '00abcdef'\nsalt = 'x'\n")
-        fake = "/usr/local/bin/flatpak"
-        with open(fake, "w") as f:
-            f.write('#!/bin/sh\n[ "$(id -un)" = kiosk ] || exit 1\n'
-                    'case "$*" in *--get-id*) echo "[INFO] starting"; echo 123456789 ;; esac\n')
-        os.chmod(fake, 0o755)
-        try:
-            self.assertEqual(sh(CHECKIN, "--rustdesk-id")[1].strip(), "123456789")
-            self.assertEqual(json.loads(sh(CHECKIN, "--print")[1]).get("rustdesk_id"), "123456789")
-        finally:
-            os.remove(fake)
-        self.assertEqual(sh(CHECKIN, "--rustdesk-id")[1].strip(), "123456789")   # kept from before
-        os.remove(os.path.join(STATE, "rustdesk-id"))
-
-    def test_logs_arguments(self):
-        self.assertNotEqual(sh(SUPPORT, "logs", "everything")[0], 0)
-        self.assertNotEqual(sh(SUPPORT, "logs", "problems", "99999")[0], 0)
-        self.assertNotEqual(sh(SUPPORT, "logs", "problems", "-5")[0], 0)
-
 
 class LicenceKey(unittest.TestCase):
     def test_capitals_and_dashes(self):
@@ -313,39 +222,40 @@ class LicenceKey(unittest.TestCase):
         self.assertEqual(M.format_key(""), "")
 
 
-class SupportVPN(unittest.TestCase):
-    """carino-support activate / check-in / remove against a stand-in licence service that answers as Carino's
-    does for a client on Headscale, on WireGuard, or with the VPN off. systemctl, tailscale and wg are stand-ins
-    that record what they are asked (no systemd in the container)."""
+class Support(unittest.TestCase):
+    """carino-support (the Carino Support program, Go) as root, on this container's throwaway state, against a
+    stand-in licence service that answers as Carino's does: for a client on Headscale, on WireGuard, or with the
+    VPN off. systemctl, tailscale, wg-quick and chage are stand-ins that record what they are asked (no systemd
+    in the container)."""
     B32 = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
     WG = {"address": "10.215.3.7/32", "server_public_key": "S" * 43 + "=", "endpoint": "vpn.carino.systems:51820",
           "allowed_ips": "10.214.0.0/15", "keepalive": 25}
 
     @classmethod
-    def key(cls):
+    def key(cls, prefix="CARI"):
         import hashlib
-        body = "CARI" + "ABCDEFGHJKMNPQR"
-        return body + cls.B32[int(hashlib.sha256(body.encode()).hexdigest()[:2], 16) % 32]
+        body = prefix + "ABCDEFGHJKMNPQR"
+        return body + cls.B32[hashlib.sha256(body.encode()).digest()[0] % 32]
 
     def setUp(self):
         import http.server
         import threading
+        shutil.rmtree(STATE, ignore_errors=True)
+        os.makedirs(STATE, mode=0o755)
         self.tmp = tempfile.mkdtemp()
         self.bin = os.path.join(self.tmp, "bin")
         os.makedirs(self.bin)
         log = os.path.join(self.tmp, "calls")
-        fake_bin(self.bin, "systemctl", f'echo "systemctl $*" >> {log}\nu=${{@: -1}}\n'
-                 f'case "$*" in *is-active*|*is-enabled*) [ -e {self.tmp}/on-$u ] ;; '
-                 f'*--now*disable*|disable*--now*) rm -f {self.tmp}/on-$u ;; '
-                 f'*restart*|*enable*--now*|*start*) touch {self.tmp}/on-$u ;; esac')
+        fake_bin(self.bin, "systemctl", f'echo "systemctl $*" >> {log}')
         fake_bin(self.bin, "tailscale", f'echo "tailscale $*" >> {log}\ncase "$1" in '
                  'up) mkdir -p /var/lib/tailscale; echo x > /var/lib/tailscale/tailscaled.state ;; '
-                 'logout) rm -f /var/lib/tailscale/tailscaled.state ;; ip) echo 100.64.0.9 ;; '
-                 'status) echo \'{"BackendState":"Running"}\' ;; esac')
-        fake_bin(self.bin, "wg", 'case "$1" in genkey) head -c 32 /dev/urandom | base64 ;; '
-                 'pubkey) sha256sum | head -c 64 | xxd -r -p | base64 ;; esac')
-        fake_bin(self.bin, "systemd-run", "true")
-        self.seen, self.vpn = [], {"kind": "headscale", "on": True}
+                 'logout) rm -f /var/lib/tailscale/tailscaled.state ;; '
+                 'status) if [ -e /var/lib/tailscale/tailscaled.state ]; then echo \'{"BackendState":"Running"}\'; '
+                 'else echo \'{"BackendState":"NeedsLogin"}\'; fi ;; esac')
+        fake_bin(self.bin, "wg-quick", f'echo "wg-quick $*" >> {log}')
+        fake_bin(self.bin, "chage", f'echo "chage $*" >> {log}')
+        self.seen = []
+        self.answer = {"kind": "headscale", "vpn": True, "remote": True, "monitoring": True}
         test = self
 
         class Licence(http.server.BaseHTTPRequestHandler):
@@ -353,20 +263,24 @@ class SupportVPN(unittest.TestCase):
                 pass
 
             def do_POST(self):
-                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+                raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                if self.path == "/api/speedtest":   # monitoring's daily speed test: not part of these tests
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                body = json.loads(raw or b"{}")
                 test.seen.append((self.path, body))
-                kind, on = test.vpn["kind"], test.vpn["on"]
+                a = test.answer
+                policy = {"support": "active", "vpn": a["vpn"], "vpn_kind": a["kind"], "remote": a["remote"],
+                          "monitoring": a["monitoring"], "backup": {"on": False}}
+                out = {"org": "Grupo Convento", "site": "Rooms", "expires": "2027-11-23", "state": "active",
+                       "message": "Licensed", "policy": policy}
                 if self.path == "/api/activate":
-                    out = {"org": "Grupo Convento", "site": "Rooms", "expires": "2027-11-23", "state": "active",
-                           "message": "Licensed", "token": "tok-123", "device": "d1", "authkey": None}
-                    if on and kind == "headscale":
-                        out["authkey"] = "hskey-1"
-                    elif on and body.get("wg_public_key"):
+                    out.update(token="tok-123", device="d1")
+                    if a["vpn"] and a["kind"] == "wireguard" and body.get("wg_public_key"):
                         out["wireguard"] = test.WG
                 elif self.path == "/api/vpn":
-                    out = {"wireguard": test.WG} if kind == "wireguard" else {"authkey": "hskey-2"}
-                else:   # check-in
-                    out = {"state": "active", "message": "Licensed", "policy": {"vpn": on, "vpn_kind": kind}}
+                    out = {"wireguard": test.WG} if a["kind"] == "wireguard" else {"authkey": "hskey-2"}
                 data = json.dumps(out).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
@@ -379,10 +293,12 @@ class SupportVPN(unittest.TestCase):
         self.env = dict(os.environ, PATH=self.bin + ":" + os.environ["PATH"], CARINO_LICENCE_URL=url)
         os.makedirs(KIOSK_RD, exist_ok=True)
         with open(os.path.join(KIOSK_RD, "RustDesk.toml"), "w") as f:
-            f.write("id = '987654321'\n")
+            f.write("id = '987654321'\nsalt = 'x'\n\n[keys_confirmed]\n")
+        shutil.chown(KIOSK_RD, "kiosk", "kiosk")
+        shutil.chown("/var/home/kiosk", "kiosk", "kiosk")   # as on a device: its home is its own
 
     def tearDown(self):
-        sh(SUPPORT, "remove", "--yes", env=self.env)   # while the stand-in still answers its release
+        self.run_("remove", "--yes")   # while the stand-in still answers its release
         self.srv.shutdown()
         self.srv.server_close()
         for f in ("/etc/wireguard/carino.conf", "/var/lib/tailscale/tailscaled.state"):
@@ -390,12 +306,12 @@ class SupportVPN(unittest.TestCase):
                 os.remove(f)
             except OSError:
                 pass
-        for f in ("licence", "device-token", "mode", "wg-private.key", "rustdesk-password"):
-            try:
-                os.remove(os.path.join(STATE, f))
-            except OSError:
-                pass
+        shutil.rmtree(STATE, ignore_errors=True)
+        os.makedirs(STATE, mode=0o755)
         shutil.rmtree(self.tmp)
+
+    def run_(self, *args):
+        return sh(SUPPORT, *args, env=self.env)
 
     def calls(self):
         try:
@@ -404,8 +320,16 @@ class SupportVPN(unittest.TestCase):
         except OSError:
             return ""
 
-    def activate(self):
-        code, out = sh(SUPPORT, "activate", self.key(), "--yes", env=self.env)
+    def state(self):
+        with open(os.path.join(STATE, "state.json")) as f:
+            return json.load(f)
+
+    def kv(self, name):
+        with open(os.path.join(STATE, name)) as f:
+            return dict(ln.split("=", 1) for ln in f.read().splitlines() if "=" in ln)
+
+    def activate(self, agree="remote,vpn,monitoring"):
+        code, out = self.run_("activate", self.key(), "--agree", agree)
         self.assertEqual(code, 0, out)
         return out
 
@@ -413,55 +337,209 @@ class SupportVPN(unittest.TestCase):
         with open("/etc/wireguard/carino.conf") as f:
             return f.read()
 
+    def test_bad_key_refused_offline(self):
+        code, out = self.run_("activate", "CARI-AAAA-BBBB-CCCC-DDDD", "--yes")
+        self.assertNotEqual(code, 0)
+        self.assertIn("not valid", out)
+        self.assertEqual(self.seen, [])
+
+    def test_remote_needs_licence(self):
+        code, out = self.run_("remote", "carino", "--yes")
+        self.assertNotEqual(code, 0)
+        self.assertIn("needs a licence", out)
+
+    def test_agreement_needed(self):
+        self.activate()
+        code, out = self.run_("remote", "public")   # no --yes, no terminal
+        self.assertNotEqual(code, 0)
+        self.assertIn("agreement", out)
+
+    def test_menu_files(self):
+        """The files the kiosk's menu and session read (readable by everyone, no secrets)."""
+        self.assertEqual(self.run_("remote", "none")[0], 0)
+        self.assertEqual(self.kv("mode"), {"mode": "none"})   # the kiosk session keeps RustDesk closed
+        self.activate()
+        lic, mode = self.kv("licence"), self.kv("mode")
+        self.assertEqual(lic["key"], "CARI-ABCD-EFGH-JKMN-PQR" + self.key()[-1])
+        self.assertEqual((lic["type"], lic["org"], lic["site"]), ("online", "Grupo Convento", "Rooms"))
+        self.assertEqual(mode, {"mode": "carino", "monitoring": "on"})
+        for f in ("licence", "mode"):
+            self.assertEqual(stat.S_IMODE(os.stat(os.path.join(STATE, f)).st_mode), 0o644)
+            self.assertNotIn("tok-123", open(os.path.join(STATE, f)).read())
+        self.assertEqual(stat.S_IMODE(os.stat(os.path.join(STATE, "state.json")).st_mode), 0o600)
+        code, out = self.run_("monitoring", "off")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.kv("mode")["monitoring"], "off")
+        self.assertFalse(self.seen[-1][1]["consent"]["monitoring"])   # Carino is told
+
+    def test_checkin_print(self):
+        self.activate()
+        code, out = self.run_("checkin", "--print")
+        self.assertEqual(code, 0, out)
+        d = json.loads(out)
+        for k in ("host", "os", "cpu", "ram_gb", "storage", "interfaces"):
+            self.assertIn(k, d)
+        self.assertGreater(d["cpu"]["threads"], 0)
+        self.assertGreater(d["ram_gb"], 0)
+        self.assertEqual(d["remote_mode"], "carino")
+
+    def test_rustdesk_password_lifecycle(self):
+        self.activate()
+        pw = self.state()["rustdesk_password"]
+        self.assertRegex(pw, r"^[A-Za-z0-9]{16}$")
+        toml = open(os.path.join(KIOSK_RD, "RustDesk.toml")).read()
+        self.assertTrue(toml.startswith(f"password = '{pw}'\n"), toml)
+        self.assertIn("id = '987654321'", toml)
+        self.assertEqual(os.stat(os.path.join(KIOSK_RD, "RustDesk.toml")).st_uid, pwd_uid("kiosk"))
+        self.assertIn("custom-rendezvous-server = 'rus.carino.systems'",
+                      open(os.path.join(KIOSK_RD, "RustDesk2.toml")).read())
+        skel = "/etc/skel/.var/app/com.rustdesk.RustDesk/config/rustdesk"
+        self.assertIn("rus.carino.systems", open(os.path.join(skel, "RustDesk2.toml")).read())
+        self.assertFalse(os.path.exists(os.path.join(skel, "RustDesk.toml")))   # the password: never for new accounts
+        self.assertIn("chage -E -1 carino-support", self.calls())             # SSH with Carino's certificates
+        # The same password on another check-in; masked in --print
+        self.run_("checkin")
+        self.assertEqual(self.state()["rustdesk_password"], pw)
+        d = json.loads(self.run_("checkin", "--print")[1])
+        self.assertEqual(d.get("rustdesk_password"), "(set)")
+        self.assertEqual(d.get("rustdesk_id"), "987654321")
+        # Public servers: Carino's server, password and SSH go, at once (Carino told after)
+        code, out = self.run_("remote", "public", "--yes")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("rustdesk_password", self.state())
+        self.assertNotIn("password", open(os.path.join(KIOSK_RD, "RustDesk.toml")).read())
+        self.assertNotIn("rus.carino.systems", open(os.path.join(KIOSK_RD, "RustDesk2.toml")).read())
+        self.assertIn("chage -E 0 carino-support", self.calls())
+        self.assertEqual(self.kv("mode")["mode"], "public")
+        self.assertNotIn("rustdesk_password", json.loads(self.run_("checkin", "--print")[1]))
+        # Their own server
+        code, out = self.run_("remote", "custom", "rd.example.com", "A" * 43 + "=", "--yes")
+        self.assertEqual(code, 0, out)
+        rd2 = open(os.path.join(KIOSK_RD, "RustDesk2.toml")).read()
+        self.assertIn("custom-rendezvous-server = 'rd.example.com'", rd2)
+        self.assertEqual(self.kv("mode")["rustdesk_host"], "rd.example.com")
+        self.assertNotEqual(self.run_("remote", "custom", "bad host", "x", "--yes")[0], 0)
+
+    def test_rustdesk_id_encrypted(self):
+        # RustDesk 1.2+ keeps the ID encrypted (enc_id): the program asks RustDesk (--get-id), as the kiosk
+        # account, and keeps the answer (rustdesk-id, which the menu reads too) for when RustDesk can't be asked.
+        self.activate()
+        with open(os.path.join(KIOSK_RD, "RustDesk.toml"), "w") as f:
+            f.write("enc_id = '00abcdef'\nsalt = 'x'\n")
+        fake = "/usr/local/bin/flatpak"
+        with open(fake, "w") as f:
+            f.write('#!/bin/sh\n[ "$(id -un)" = kiosk ] || exit 1\n'
+                    'case "$*" in *--get-id*) echo "[INFO] starting"; echo 123456789 ;; esac\n')
+        os.chmod(fake, 0o755)
+        try:
+            self.assertEqual(json.loads(self.run_("checkin", "--print")[1]).get("rustdesk_id"), "123456789")
+        finally:
+            os.remove(fake)
+        self.assertEqual(open(os.path.join(STATE, "rustdesk-id")).read().strip(), "123456789")
+        self.assertEqual(json.loads(self.run_("checkin", "--print")[1]).get("rustdesk_id"), "123456789")  # kept
+
+    def test_isolated_licence(self):
+        code, out = self.run_("activate", self.key("CISO"))
+        self.assertEqual(code, 0, out)
+        self.assertIn("Isolated Supported Organization", out)
+        self.assertEqual(self.seen, [])                                       # nothing sent anywhere
+        self.assertEqual(self.kv("licence")["type"], "isolated")
+        self.assertNotEqual(self.run_("remote", "carino", "--yes")[0], 0)    # Carino needs an online licence
+        self.assertEqual(self.run_("remote", "public", "--yes")[0], 0)
+        self.assertIn("Isolated", self.run_("status")[1])
+        self.assertEqual(self.run_("remove", "--yes")[0], 0)
+        self.assertFalse(os.path.exists(os.path.join(STATE, "licence")))
+        self.assertEqual(self.kv("mode"), {"mode": "none"})
+
+    def test_nolicence(self):
+        code, out = self.run_("nolicence", "--yes")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.kv("licence")["choice"], "none")
+        self.assertIn("by choice", self.run_("status")[1])
+        self.activate()                                                       # a licence later
+        self.assertNotIn("choice", self.kv("licence"))
+
+    def test_logs_arguments(self):
+        self.assertNotEqual(self.run_("logs", "everything")[0], 0)
+        self.assertNotEqual(self.run_("logs", "problems", "99999")[0], 0)
+        self.assertNotEqual(self.run_("logs", "problems", "-5")[0], 0)
+
+    def test_old_script_state_carries_over(self):
+        """An appliance set up by the earlier carino-support script keeps its licence and choices."""
+        with open(os.path.join(STATE, "device-token"), "w") as f:
+            f.write("tok-123\n")
+        with open(os.path.join(STATE, "licence"), "w") as f:
+            f.write(f"key=CARI-OLD1-OLD2-OLD3-OLD4\ntype=online\norg=Grupo Convento\nsite=Rooms\nstate=active\n")
+        with open(os.path.join(STATE, "mode"), "w") as f:
+            f.write("mode=carino\nmonitoring=off\n")
+        with open(os.path.join(STATE, "rustdesk-password"), "w") as f:
+            f.write("Abcdefgh12345678")
+        code, out = self.run_("checkin")
+        self.assertEqual(code, 0, out)
+        st = self.state()
+        self.assertEqual((st["token"], st["key"], st["mode"], st["kind"]),
+                         ("tok-123", "CARI-OLD1-OLD2-OLD3-OLD4", "carino", "appliance"))
+        self.assertEqual(st["rustdesk_password"], "Abcdefgh12345678")
+        self.assertFalse(st["consent"]["monitoring"])
+        self.assertEqual(self.seen[0][0], "/api/checkin")
+
     def test_headscale_client(self):
         self.activate()
-        self.assertIn("tailscale up --login-server https://vpn.carino.systems --authkey hskey-1", self.calls())
+        self.assertIn("tailscale up --login-server https://vpn.carino.systems --authkey hskey-2", self.calls())
         self.assertFalse(os.path.exists("/etc/wireguard/carino.conf"))
         self.assertIn("wg_public_key", self.seen[0][1])   # offered, the service ignores it for Headscale
 
     def test_wireguard_client(self):
-        self.vpn["kind"] = "wireguard"
+        self.answer["kind"] = "wireguard"
         self.activate()
-        conf, key = self.wg_conf(), open(os.path.join(STATE, "wg-private.key")).read().strip()
+        conf, key = self.wg_conf(), self.state()["wg_private"]
         self.assertIn(f"PrivateKey = {key}", conf)
         self.assertIn("Address = 10.215.3.7/32", conf)
         self.assertIn("Endpoint = vpn.carino.systems:51820", conf)
         self.assertNotIn(key, json.dumps(self.seen))              # the private key never leaves the machine
         self.assertEqual(stat.S_IMODE(os.stat("/etc/wireguard/carino.conf").st_mode), 0o600)
-        self.assertEqual(stat.S_IMODE(os.stat(os.path.join(STATE, "wg-private.key")).st_mode), 0o600)
-        self.assertIn("systemctl restart wg-quick@carino.service", self.calls())
+        self.assertIn("wg-quick up /etc/wireguard/carino.conf", self.calls())
         self.assertNotIn("tailscale up", self.calls())
 
     def test_vpn_off_still_activates(self):
-        self.vpn["on"] = False
-        out = self.activate()
-        self.assertIn("not on Carino's support VPN", out)
+        self.answer["vpn"] = False
+        self.activate()
         self.assertNotIn("tailscale up", self.calls())
         self.assertFalse(os.path.exists("/etc/wireguard/carino.conf"))
-        self.assertTrue(os.path.exists(os.path.join(STATE, "device-token")))
+        self.assertEqual(self.state()["token"], "tok-123")
+
+    def test_remote_none_leaves_the_vpn(self):
+        self.activate()
+        code, out = self.run_("remote", "none")
+        self.assertEqual(code, 0, out)
+        self.assertIn("tailscale down", self.calls())
+        self.assertIn("chage -E 0 carino-support", self.calls())
+        self.assertEqual(self.kv("mode")["mode"], "none")
 
     def test_client_moved_to_wireguard_and_removed(self):
         self.activate()                                           # on Headscale
-        self.vpn["kind"] = "wireguard"                            # Carino moves the client
-        code, out = sh(CHECKIN, env=self.env)
+        self.answer["kind"] = "wireguard"                         # Carino moves the client
+        code, out = self.run_("checkin")
         self.assertEqual(code, 0, out)
         self.assertIn("tailscale logout", self.calls())
         self.assertIn("Address = 10.215.3.7/32", self.wg_conf())
         self.assertEqual(self.seen[-1][0], "/api/vpn")
         self.assertIn("public_key", self.seen[-1][1])
         n = len(self.seen)
-        sh(CHECKIN, env=self.env)                                 # already on it: no new key asked for
+        self.run_("checkin")                                      # already on it: no new address asked for
         self.assertEqual([p for p, _b in self.seen[n:]], ["/api/checkin"])
-        self.vpn["on"] = False                                    # the licence turns the VPN off
-        sh(CHECKIN, env=self.env)
+        self.answer["vpn"] = False                                # the licence turns the VPN off
+        self.run_("checkin")
         self.assertFalse(os.path.exists("/etc/wireguard/carino.conf"))
-        self.vpn["on"] = True
-        sh(CHECKIN, env=self.env)                                 # and back on
+        self.answer["vpn"] = True
+        self.run_("checkin")                                      # and back on
         self.assertTrue(os.path.exists("/etc/wireguard/carino.conf"))
-        code, out = sh(SUPPORT, "remove", "--yes", env=self.env)
+        code, out = self.run_("remove", "--yes")
         self.assertEqual(code, 0, out)
+        self.assertIn("Licence removed", out)
         self.assertFalse(os.path.exists("/etc/wireguard/carino.conf"))
-        self.assertFalse(os.path.exists(os.path.join(STATE, "wg-private.key")))
+        self.assertNotIn("wg_private", self.state())
+        self.assertEqual(self.seen[-1][0], "/api/release")
 
     def test_no_ssh_passwords_from_the_wireguard_vpn(self):
         subprocess.run(["ssh-keygen", "-A"], capture_output=True)
@@ -473,6 +551,11 @@ class SupportVPN(unittest.TestCase):
         self.assertEqual(pw("10.215.3.7"), "no")
         self.assertEqual(pw("192.168.0.20"), "yes")  # the local network keeps passwords
         self.assertEqual(pw("203.0.113.9"), "no")
+
+
+def pwd_uid(name):
+    import pwd
+    return pwd.getpwnam(name).pw_uid
 
 
 class Wallpaper(unittest.TestCase):

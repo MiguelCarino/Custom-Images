@@ -1,0 +1,19 @@
+[Unit]
+Description=Carino Support: licence, remote support, monitoring and backup to Carino
+Documentation=https://git.carino.systems/carino/carino-support
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/carino-support serve
+Restart=on-failure
+RestartSec=30
+# root: it changes RustDesk's settings in each person's home folder, joins the VPN on appliances and
+# reads the Carino apps' data to back it up.
+StateDirectory=carino-support
+StateDirectoryMode=0755
+Nice=5
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=multi-user.target

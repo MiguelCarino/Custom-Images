@@ -10,6 +10,15 @@ Every image ships the same way in for Carino support, all self-hosted and open s
 
 Topo needs nothing on the machines: its monitor checks that they answer (ping, TCP, HTTP...).
 
+**The Carino Support program** runs all of it: `/usr/bin/carino-support`, the same program Carino's customers
+install on their own computers (Carino's repo `carino/carino-support`, closed source; its README). On the
+appliances it runs as the `carino-support.service` (the daily check-in, the licence's policy, the VPN, backups)
+and the kiosk's Carino menu runs its commands as root (`sudo -n carino-support …`). It isn't in this repo: the
+build puts it into the base layer (`lib/carino-support.sh`): the release `CARINO_SUPPORT_VERSION` in
+`config/build.conf` from Carino's Forgejo, checked against the release's checksums, or a checkout built on the
+spot with `CARINO_SUPPORT_SRC=~/Git/carino-support ./build.sh build …` (`CARINO_SUPPORT_BIN=FILE` takes a
+program built already). `tests/kiosk/run.sh` builds the checkout next to this repo when there is one.
+
 The image holds **public values only** (`/usr/share/carino-support/`): the support CA's public key, the
 VPN address, RustDesk's server and public key. No password or private key is shared between machines,
 so one machine (or one leaked file) never opens the others.
@@ -47,10 +56,11 @@ check the tag, so an isolated key is only a label.
 
 ### Daily check-in (monitoring)
 
-`carino-checkin.timer` sends the device's host data once a day to
+The service sends the device's host data once a day to
 `licence.carino.systems/api/checkin`: name, make, model, serial, OS and image, processor (model, cores,
 threads), memory, storage (each disk, free space), graphics, interfaces with addresses and MACs,
-gateway, DNS, support-VPN address, the RustDesk ID and, in Carino mode, the RustDesk password below.
+gateway, DNS, support-VPN address, uptime, a daily speed test, the remote mode, the RustDesk ID and, in Carino
+mode, the RustDesk password below.
 No other password, no key, no file and nothing a user typed. `sudo carino-support checkin --print` (or Settings › Licence › advanced › Show
 what is sent) shows exactly that. The admin exports it per site as a Topo file; its devices have
 stable ids (`cl-<tenant>-<machine>`), so importing a newer export into the same Topo network updates
@@ -58,12 +68,11 @@ them, and each carries a ping check on its support-VPN address.
 
 **Headscale or WireGuard.** The licence service decides per client (its console: *Move to WireGuard*;
 beelink `docs/WIREGUARD-TRIAL.md`). Activation sends the machine's WireGuard public key (made on the machine,
-root-only in `/var/lib/carino-support/wg-private.key`; the private key never leaves it) and joins whichever
+root-only in `/var/lib/carino-support/state.json`; the private key never leaves it) and joins whichever
 the answer gives: a one-time Headscale key, or the machine's WireGuard address with the hub's settings
 (written to `/etc/wireguard/carino.conf`, kept up by `wg-quick@carino`). A licence with the VPN off
-activates without it. After every check-in `carino-checkin` reads the licence's policy and runs
-`carino-support vpn-sync on headscale|wireguard` or `off`, so a client Carino moves switches at its next
-check-in (leaving the other VPN), and the VPN follows the licence being turned off or on. Removing the
+activates without it. After every check-in the service applies the licence's policy, so a client Carino moves
+switches at its next check-in (leaving the other VPN), and the VPN follows the licence being turned off or on. Removing the
 licence leaves both and deletes the WireGuard key. SSH from the WireGuard range (`10.214.0.0/15`, inside
 10.0.0.0/8) takes a key or support certificate, never a password, like the rest of the VPN.
 
@@ -80,7 +89,9 @@ licence can be entered later). Remote options only appear once there is a licenc
 first boot: the support account is disabled, RustDesk has no server and the kiosk keeps it closed.
 Nothing else is possible until a licence is entered. Turning any mode on asks the person to agree
 first: the menu shows a dialog, the command line asks at the terminal, and `--yes` says they already
-did. Activating an online licence asks once for both support and monitoring, then turns both on.
+did. Activating an online licence asks once for support (RustDesk and SSH, with the VPN) and monitoring, then
+turns both on (`--agree remote,vpn,monitoring`; backup to Carino is not part of it on the appliances yet). Turning
+something off happens at once, even when Carino can't be reached; Carino is told what was agreed when it can be.
 
 | Mode | `sudo carino-support remote …` | Needs |
 |---|---|---|
@@ -93,7 +104,10 @@ did. Activating an online licence asks once for both support and monitoring, the
 Settings › Remote support. On needs an online licence and agreement; off means the device sends
 Carino nothing. `carino-support off` / `on` are short for `remote none` / `remote carino`. The mode is
 rewritten into every account's RustDesk settings (only the server lines) and RustDesk restarts.
-State: `/var/lib/carino-support/mode` and `licence`.
+State: `/var/lib/carino-support/state.json` (root-only: the token and keys); `mode` and `licence` (key=value,
+readable by everyone, no secrets) are written for the menu and the kiosk session. An appliance set up by the
+earlier `carino-support` script keeps its licence, mode and RustDesk password: the program takes them over from
+that script's files the first time it runs.
 
 Keep customers apart with a Headscale access policy: each organization has its own Headscale user
 (`org-<tenant>`), so a policy can let each one reach Carino's support devices only. **Not set up yet**
@@ -124,13 +138,12 @@ Then the button on the machine's page opens it (`rustdesk://connection/new/ID?pa
 connects without anyone at the screen. Or type the ID and password into RustDesk by hand.
 
 The RustDesk ID: RustDesk 1.2 and later keep it encrypted in their settings (`enc_id`), so
-`carino-checkin` asks RustDesk itself (`rustdesk --get-id`, as the account that runs it) and keeps the
-last one in `/var/lib/carino-support/rustdesk-id`. `sudo /usr/libexec/carino-checkin --rustdesk-id`
-prints it.
+the program asks RustDesk itself (its Flatpak's `rustdesk --get-id`, as the account that runs it) and keeps the
+last one in `/var/lib/carino-support/rustdesk-id`. `sudo carino-support checkin --print` shows it.
 
 The RustDesk password: every machine makes its own random one when it enters Carino mode (activating a
 licence does that, after the person agreed to unattended access): 16 letters and digits, kept
-root-only in `/var/lib/carino-support/rustdesk-password`, written into RustDesk's own settings
+root-only in `/var/lib/carino-support/state.json`, written into RustDesk's own settings
 (`RustDesk.toml` of the accounts that run it, never `/etc/skel`) and sent with the daily check-in.
 The server keeps it apart from the host data and never puts it in a Topo export. Leaving Carino mode
 (`remote none|public|custom`, or removing the licence) takes it out of RustDesk and deletes it, and
@@ -166,7 +179,8 @@ sudo install -m 644 ~/.config/carino-support/rustdesk-server/id_ed25519.pub /var
 
 | File | Layer |
 |---|---|
-| `files/base/usr/bin/carino-support` | base: the customer's switch and `join` |
+| `files/base/usr/bin/carino-support` | base: the Carino Support program, put there by the build (`lib/carino-support.sh`, git-ignored) |
+| `files/base/usr/lib/systemd/system/carino-support.service`, `carino-support-init.service` | base: the service; remote support off on first boot |
 | `files/base/usr/share/carino-support/` | base: CA public key, principals, `support.conf` |
 | `files/base/etc/ssh/sshd_config.d/30-carino-support.conf` | base: SSH rules above |
 | `files/base/etc/sudoers.d/carino-support` | base: passwordless sudo for the support account |

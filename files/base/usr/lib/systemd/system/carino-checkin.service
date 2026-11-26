@@ -1,9 +1,0 @@
-[Unit]
-Description=Carino check-in: send this machine's host data to Carino licensing (online licences only)
-Wants=network-online.target
-After=network-online.target
-ConditionPathExists=/var/lib/carino-support/device-token
-
-[Service]
-Type=oneshot
-ExecStart=/usr/libexec/carino-checkin
