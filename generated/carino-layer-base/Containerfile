@@ -10,7 +10,7 @@ LABEL org.opencontainers.image.title="carino-layer-base" \
       org.opencontainers.image.base.name="quay.io/fedora/fedora-bootc:45"
 
 # Packages
-RUN dnf -y install nano vim-enhanced jq zstd unzip gnupg2 smartmontools lsof pciutils usbutils openssh-server sudo tailscale wireguard-tools plymouth plymouth-theme-spinner redhat-display-fonts initial-setup && dnf clean all
+RUN dnf -y install nano vim-enhanced jq zstd unzip gnupg2 smartmontools lsof pciutils usbutils openssh-server sudo tailscale wireguard-tools xrdp xorgxrdp openbox xterm nftables plymouth plymouth-theme-spinner redhat-display-fonts initial-setup && dnf clean all
 
 # Static files (context = files/base)
 COPY ./ /
@@ -36,6 +36,10 @@ RUN chmod +x /tmp/post.sh && /tmp/post.sh && rm -f /tmp/post.sh
 
 # Post script
 COPY usr/libexec/carino-boot-splash /tmp/post.sh
+RUN chmod +x /tmp/post.sh && /tmp/post.sh && rm -f /tmp/post.sh
+
+# Post script
+COPY usr/libexec/carino-rdp /tmp/post.sh
 RUN chmod +x /tmp/post.sh && /tmp/post.sh && rm -f /tmp/post.sh
 
 # Lint the resulting bootc image

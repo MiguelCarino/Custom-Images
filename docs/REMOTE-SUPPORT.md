@@ -33,6 +33,29 @@ so one machine (or one leaked file) never opens the others.
 - A certificate from the support CA logs in **only as `carino-support`**: only that account has a
   principals file (`/usr/share/carino-support/principals/`), so the CA can't be used to log in as the
   customer's own accounts.
+- `carino-rdp` (the remote desktop account, below) can never log in over SSH (`DenyUsers`).
+
+## Remote desktop (RDP)
+
+Since 2026-11-27 RDP is a part of the licence of its own (on, per client or per licence, on the licence service's
+console), agreed to on its own on the machine. It gives Carino a **desktop session of its own**: openbox and a
+terminal, as the `carino-rdp` account. It doesn't take over or show the person's screen (RustDesk does that), so it
+works the same on every image (COSMIC/Hyprland, kiosk, headless).
+
+- `carino-rdp` has **no sudo** and **no SSH**: admin work stays on SSH with support certificates.
+- xrdp (with xorgxrdp) is installed in base and **never starts at boot**. While the licence has RDP on, the person
+  agreed to it and the remote mode is Carino's, Carino Support first adds an nftables rule (table
+  `inet carino_rdp`) that lets port 3389 in only on the support VPN's interfaces (`tailscale0`, `carino`) and
+  loopback, then gives `carino-rdp` a new password made on the machine and starts xrdp. The password goes to Carino
+  with the check-in, like RustDesk's, and staff see it on the machine's page in the console. When RDP goes off,
+  Carino Support stops xrdp, locks the account, ends its sessions and removes the rule.
+- `/usr/libexec/carino-rdp` (POST_SCRIPT) sets xrdp up at build: only the `carino-rdp` group may open a session
+  (`AlwaysGroupCheck`, never root), the session is `/etc/xrdp/startwm.sh` (openbox and xterm), and both xrdp
+  services are disabled.
+
+Connect over the VPN with any RDP client (Remmina, FreeRDP, Windows' own): the machine's VPN address, user
+`carino-rdp`, the password from the console. xrdp's certificate is made on the machine, so the client asks once to
+trust it.
 
 ## Licence keys
 
@@ -185,6 +208,8 @@ sudo install -m 644 ~/.config/carino-support/rustdesk-server/id_ed25519.pub /var
 | `files/base/etc/ssh/sshd_config.d/30-carino-support.conf` | base: SSH rules above |
 | `files/base/etc/sudoers.d/carino-support` | base: passwordless sudo for the support account |
 | `files/base/usr/lib/sysusers.d/carino-support.conf`, `files/base/usr/lib/tmpfiles.d/carino-support.conf` | base: the account (password locked) and its home |
+| `files/base/usr/lib/sysusers.d/carino-rdp.conf`, `files/base/usr/lib/tmpfiles.d/carino-rdp.conf` | base: the remote desktop account (password locked until RDP is on) and its home |
+| `files/base/usr/libexec/carino-rdp` | base: xrdp for `carino-rdp` only, off at boot (POST_SCRIPT) |
 | `files/base/usr/lib/systemd/system/tailscaled.service.d/` | base: no log upload |
 | `files/desktop-common/etc/skel/.var/app/com.rustdesk.RustDesk/` | desktop-common: RustDesk preset for new accounts |
 | `files/de/kiosk/usr/lib/tmpfiles.d/carino-kiosk.conf` | kiosk (meeting image): the same preset for the `kiosk` account |

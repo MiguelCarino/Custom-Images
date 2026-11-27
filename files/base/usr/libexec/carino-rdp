@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# carino-rdp — remote desktop (RDP) for Carino's support (config/layers/base.conf, POST_SCRIPT;
+# docs/REMOTE-SUPPORT.md).
+#
+# xrdp gives Carino a desktop session of its own (openbox and a terminal), as the carino-rdp account, without
+# taking over or showing the person's screen (RustDesk does that). It never starts at boot: Carino Support starts it
+# while the licence has RDP on and the person agreed, after a firewall rule that lets port 3389 in only from the
+# support VPN, and stops it (locking the account and ending its sessions) when not.
+
+set -euo pipefail
+
+SESMAN=/etc/xrdp/sesman.ini
+[[ -f $SESMAN ]] || { echo "carino-rdp: no $SESMAN (xrdp not installed?)" >&2; exit 1; }
+
+# Only the carino-rdp account may open a session: sesman checks the group for every login, root never.
+# Fedora's sesman.ini has the three keys in [Security]; each is checked after.
+sed -i -E -e 's/^AllowRootLogin=.*/AllowRootLogin=false/' -e 's/^AlwaysGroupCheck=.*/AlwaysGroupCheck=true/' \
+  -e 's/^TerminalServerUsers=.*/TerminalServerUsers=carino-rdp/' "$SESMAN"
+for want in AllowRootLogin=false AlwaysGroupCheck=true TerminalServerUsers=carino-rdp; do
+  grep -qx "$want" "$SESMAN" || { echo "carino-rdp: $SESMAN has no ${want%%=*} to set" >&2; exit 1; }
+done
+
+# The session: openbox (its right-click menu has a terminal), whatever the account's own files say.
+cat >/etc/xrdp/startwm.sh <<'SH'
+#!/bin/sh
+# Carino's RDP session (/usr/libexec/carino-rdp): openbox and a terminal.
+xterm &
+exec openbox-session
+SH
+chmod 0755 /etc/xrdp/startwm.sh
+
+# Off at boot: Carino Support starts it, after the firewall rule.
+systemctl disable xrdp.service xrdp-sesman.service 2>/dev/null || true
+echo "carino-rdp: xrdp for carino-rdp only, off until Carino Support starts it"
