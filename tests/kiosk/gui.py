@@ -85,8 +85,8 @@ def steps(app):
         if not w_hidden[0]:
             w.hide()
             w_hidden[0] = True
-    for kind in ("confirm", "agree", "error"):
-        yield f"9{'cae'.index(kind[0]) + 1}-dialog-{kind}", lambda k=kind: (hide_menu(), dialog(k))
+    for kind in ("confirm", "agree", "error", "power"):
+        yield f"9{'caep'.index(kind[0]) + 1}-dialog-{kind}", lambda k=kind: (hide_menu(), dialog(k))
     yield "95-notice", lambda: (hide_menu(),
                                 setattr(app, "notice", subprocess.Popen(
                                     ["/usr/libexec/carino-notice", "Setting up this device",

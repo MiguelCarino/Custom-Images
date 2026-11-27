@@ -1,10 +1,11 @@
 #!/usr/bin/python3 -I
 """carino-menu: the kiosk's Start menu, opened and closed with the Windows key (de/kiosk layer).
 
-Tile style (docs/BRANDING.md). Start fills the screen: the main app as a large gold card, the other
-apps, Browser and Settings as tiles, the speaker and microphone (which one, and how loud), the
-device's state on the right (network, speaker, microphone, remote support with the RustDesk ID,
-each opening its Settings page), then Log out, Suspend, Restart and Shut down. During a call the
+Room panel (docs/BRANDING.md). Start fills the screen: the place on top with the device's state as
+icons at the right (network, speaker, microphone, remote support; amber when something is wrong, each
+opening its Settings page), a large clock, the main app as the one gold button, a line under it that
+says in words what isn't ready, and a row of small buttons below: the other apps, Get help (Licence and
+support), Browser, Settings and Power (Log out, Suspend, Restart, Shut down). During a call the
 Windows key opens the quick panel instead: a strip at the right edge (volume, mute, Start, leave the
 call) that leaves the call in view. `carino-menu --glance` is the idle screen (Glance class).
 
@@ -14,7 +15,8 @@ starts no Python.
 Settings: About this device (the mark, its name and everything about it), Network (every
 interface, cable and Wi-Fi alike, its connection type and settings), Date and time, Sound and
 camera, Display, Language, Keyboard, Licence and support, Updates, Logs. Each page is simple first; "Show
-advanced settings" reveals what a technician needs.
+advanced settings" reveals what a technician needs, on Logs also a terminal as the administrator (xterm on
+`su -l ADMIN`: nothing runs until their password is typed).
 
 Licence and support shows no remote options until there is a licence: first the choice between
 entering one and continuing without one. Turning any of it on asks the person to agree first
@@ -27,6 +29,7 @@ language and keyboard through polkit (50-carino-kiosk.rules). Everything else ru
 Translated from /usr/share/carino-kiosk/i18n/<lang>.json by LANG (see "translation" below).
 """
 import glob
+import grp
 import json
 import os
 import re
@@ -53,6 +56,7 @@ BROWSER = "org.gnome.Epiphany"
 WALLPAPERS = "/usr/share/backgrounds/carino/3840x2160"
 WALLPAPER_SET = "/usr/libexec/carino-wallpaper"
 RUSTDESK = "com.rustdesk.RustDesk"
+TERMINAL = "xterm"   # the administrator's terminal (Logs, advanced): su asks for their password
 KEYMAPS = [("us", "English (US)"), ("latam", "Spanish (Latin America)"), ("es", "Spanish (Spain)"),
            ("gb", "English (UK)"), ("br", "Portuguese (Brazil)"), ("fr", "French"), ("de", "German"),
            ("it", "Italian")]
@@ -66,7 +70,7 @@ NM_TYPES = {"ethernet": "Ethernet (cable)", "wifi": "Wi-Fi", "tun": "VPN", "wire
             "bridge": "Bridge", "bond": "Bond", "vlan": "VLAN", "gsm": "Mobile", "bt": "Bluetooth"}
 
 CSS = b"""
-/* Tile style (docs/BRANDING.md): flat and square, large type, gold for what matters most. */
+/* Room panel (docs/BRANDING.md): flat and square, large light type, gold only for the main button. */
 * { font-family: "Red Hat Display", "Noto Sans", sans-serif; }
 window, dialog, messagedialog, .bg { background: #14110a; color: #f2eee3; }
 label { color: #f2eee3; }
@@ -88,12 +92,12 @@ button.suggested-action:hover { background: #facc15; }
 @keyframes carino-pop { from { opacity: 0; } to { opacity: 1; } }
 @keyframes carino-rise { from { opacity: 0; margin-top: 14px; } to { opacity: 1; margin-top: 0; } }
 @keyframes carino-pulse { 0% { opacity: 1; } 50% { opacity: 0.45; } 100% { opacity: 1; } }
-.tile, .herocard { animation: carino-rise 380ms ease-out; transition: background 160ms ease-out; }
-.tile image, .herocard image { transition: -gtk-icon-transform 200ms ease-out; }
-.tile:hover image, .herocard:hover image { -gtk-icon-transform: scale(1.1); }
-.power { animation: carino-rise 480ms ease-out; }
-.power image { transition: -gtk-icon-transform 200ms ease-out, color 150ms; }
-.power:hover image { -gtk-icon-transform: scale(1.15); }
+.join { animation: carino-rise 380ms ease-out; transition: background 160ms ease-out; }
+.chip { animation: carino-rise 480ms ease-out; }
+.join image, .chip image, .sticon image { transition: -gtk-icon-transform 200ms ease-out; }
+.join:hover image { -gtk-icon-transform: scale(1.08); }
+.chip:hover image, .sticon:hover image { -gtk-icon-transform: scale(1.15); }
+.sticon.bad image { animation: carino-pulse 1.6s ease-in-out infinite; }
 button { transition: background 160ms ease-out; }
 .netstatus.down image { animation: carino-pulse 1.6s ease-in-out infinite; }
 .wall { transition: border-color 200ms ease-out, background 200ms ease-out; }
@@ -129,31 +133,25 @@ button.back { background: #2a2414; min-width: 48px; min-height: 48px; padding: 0
 button.back image { color: #eab308; }
 button.close { background: transparent; }
 button.close image { color: #b9b19c; }
-/* Start: the main app as a gold card, square tiles, the room's status on the right */
-.herocard { background: #eab308; padding: 16px 22px; }
-.herocard:hover { background: #facc15; }
-.herocard label, .herocard image { color: #14110a; }
-.herocard .hname { font-size: 30px; font-weight: 500; }
-.herocard .hsub { font-size: 15px; color: #4a3a06; }
-.tile { background: #2a2414; padding: 10px 14px; min-height: 76px; }
-.tile:hover { background: #3a3220; }
-.tile label { font-size: 16px; font-weight: 500; }
-.tile .sub { font-size: 12px; font-weight: 400; color: #b9b19c; }
-.tile image { color: #eab308; }
-.status-panel { background: #1d1910; }
-.strow { background: transparent; padding: 8px 14px; border-left: 5px solid transparent; }
-.strow:hover { background: #2a2414; border-left-color: #eab308; }
-.strow image { color: #eab308; }
-.strow.bad image { color: #f59e0b; }
-.strow .stname { font-size: 15px; }
-.strow .stsub { font-size: 13px; color: #b9b19c; }
-.strow.bad .stsub { color: #fbbf24; }
-.power { background: #2a2414; min-width: 80px; min-height: 56px; padding: 6px; }
-.power image { color: #eab308; }
-.power label { font-size: 12px; }
-.power:hover image { color: #14110a; }
-.power:hover { background: #eab308; }
-.power:hover label { color: #14110a; }
+/* Start, the room panel: a large clock, one gold button, small chips below, the state as icons */
+.roomclock { font-size: 120px; font-weight: 300; color: #f2eee3; }
+.roomdate { font-size: 22px; font-weight: 300; color: #b9b19c; }
+.join { background: #eab308; padding: 18px 44px; min-width: 420px; }
+.join:hover { background: #facc15; }
+.join label, .join image { color: #14110a; }
+.join .jname { font-size: 26px; font-weight: 500; }
+.join .jsub { font-size: 15px; color: #4a3a06; }
+.roomnote { font-size: 16px; color: #b9b19c; }
+.roomnote.bad { color: #fbbf24; }
+.chip { background: #2a2414; padding: 12px 20px; min-height: 28px; }
+.chip:hover { background: #3a3220; }
+.chip label { font-size: 16px; }
+.chip image { color: #eab308; }
+.sticon { background: transparent; padding: 8px; }
+.sticon:hover { background: #2a2414; }
+.sticon image { color: #b9b19c; }
+.sticon.bad image { color: #f59e0b; }
+.roomhint { font-size: 13px; color: #7d745e; }
 .netstatus { background: transparent; }
 .netstatus label { color: #b9b19c; font-size: 14px; }
 .netstatus image { color: #eab308; }
@@ -437,21 +435,6 @@ def themed_icon(names, size=64):
             img.set_pixel_size(size)
             return img
     return None
-
-
-def icon_button(text, icons, cb, *classes):
-    """A button with a symbolic icon above its text (the power buttons)."""
-    b = Gtk.Button()
-    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-    img = themed_icon(icons, 28)
-    if img:
-        box.pack_start(img, False, False, 0)
-    box.pack_start(Gtk.Label(label=text), False, False, 0)
-    b.add(box)
-    for c in classes:
-        b.get_style_context().add_class(c)
-    b.connect("clicked", lambda *_: cb())
-    return b
 
 
 def network_status():
@@ -1131,110 +1114,96 @@ class Menu(Gtk.ApplicationWindow):
         head.kind_label = kind_label
         return head
 
-    # ---- Start: the main app as a gold card, the other tiles, sound; the device's status on the right
+    # ---- Start, the room panel: the place on top with the device's state as icons, a large clock, one gold
+    # button for the main app, a line that says in words what isn't ready, and everything else small below.
     def start_view(self):
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         box.get_style_context().add_class("bg")
-        self.start_head = self.header("Start", kind=self.cfg["KIND"])
-        box.pack_start(self.start_head, False, False, 0)
-        self.banner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_start=32, margin_end=32)
+        top = Gtk.Box(spacing=8, margin_start=32, margin_end=20, margin_top=16)
+        self.start_kind = label("", "kind", wrap=False)
+        self.start_kind.set_valign(Gtk.Align.CENTER)
+        top.pack_start(self.start_kind, False, False, 0)
+        close = Gtk.Button(valign=Gtk.Align.CENTER)
+        close.get_style_context().add_class("close")
+        close.add(themed_icon(["window-close-symbolic"], 22) or Gtk.Label(label="×"))
+        close.set_tooltip_text(_("Close"))
+        close.connect("clicked", lambda *_: self.hide())
+        top.pack_end(close, False, False, 0)
+        self.status_icons = Gtk.Box(spacing=2, valign=Gtk.Align.CENTER)
+        top.pack_end(self.status_icons, False, False, 8)
+        box.pack_start(top, False, False, 0)
+        self.banner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_start=32, margin_end=32,
+                              margin_top=8)
         box.pack_start(self.banner, False, False, 0)
-        body = Gtk.Box(spacing=16, margin_start=32, margin_end=32, margin_top=4)
-        left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.hero = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        left.pack_start(self.hero, False, False, 0)
-        self.tiles = Gtk.Box(spacing=8, homogeneous=True)
-        left.pack_start(self.tiles, False, False, 0)
-        self.start_sound = SoundControls()
-        self.start_sound.set_halign(Gtk.Align.START)
-        self.start_sound.set_margin_top(6)
-        left.pack_start(self.start_sound, False, False, 0)
-        body.pack_start(left, True, True, 0)
-        panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0, width_request=300)
-        panel.get_style_context().add_class("status-panel")
-        panel.pack_start(label("This device", "section", wrap=False), False, False, 8)
-        self.status_rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        panel.pack_start(self.status_rows, False, False, 0)
-        body.pack_start(panel, False, False, 0)
-        # On a small screen the middle scrolls instead of pushing the footer off the bottom.
-        scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vscrollbar_policy=Gtk.PolicyType.AUTOMATIC,
-                                    propagate_natural_height=True)
-        scroll.add(body)
-        box.pack_start(scroll, True, True, 0)
-        foot = Gtk.Box(spacing=10, margin_start=32, margin_end=32, margin_top=8, margin_bottom=14)
-        foot.pack_start(logo(120, 38), False, False, 0)
-        hint = label("Tap a tile to open it. The Windows key brings you back here from any app. Updates "
-                     "are installed while the device restarts.", "hint", wrap=True)
-        hint.set_max_width_chars(60)
-        foot.pack_start(hint, True, True, 10)
-        power = Gtk.Box(spacing=6)
-        for text, icons, cmd in (
-                ("Log out", ["system-log-out-symbolic"],
-                 ["loginctl", "terminate-session", os.environ.get("XDG_SESSION_ID", "self")]),
-                ("Suspend", ["weather-clear-night-symbolic", "media-playback-pause-symbolic"], ["systemctl", "suspend"]),
-                ("Restart", ["system-reboot-symbolic", "view-refresh-symbolic"], ["systemctl", "reboot"]),
-                ("Shut down", ["system-shutdown-symbolic"], ["systemctl", "poweroff"])):
-            power.pack_start(icon_button(text, icons, lambda c=cmd, t=text: self.confirm(t, c), "power"),
-                             False, False, 0)
-        foot.pack_end(power, False, False, 0)
-        box.pack_end(foot, False, False, 0)
+        center = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, valign=Gtk.Align.CENTER,
+                         halign=Gtk.Align.CENTER)
+        clock, date = label("", "roomclock", xalign=0.5, wrap=False), label("", "roomdate", xalign=0.5, wrap=False)
+        self.clocks.append((clock, date))
+        center.pack_start(clock, False, False, 0)
+        center.pack_start(date, False, False, 0)
+        self.hero = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, halign=Gtk.Align.CENTER, margin_top=34)
+        center.pack_start(self.hero, False, False, 0)
+        self.start_note = label("", "roomnote", xalign=0.5, wrap=True)
+        self.start_note.set_justify(Gtk.Justification.CENTER)
+        self.start_note.set_max_width_chars(60)
+        center.pack_start(self.start_note, False, False, 10)
+        box.pack_start(center, True, True, 0)
+        self.chips = Gtk.Box(spacing=10, halign=Gtk.Align.CENTER)
+        box.pack_start(self.chips, False, False, 0)
+        hint = label("The Windows key brings you back here from any app.", "roomhint", xalign=0.5, wrap=False)
+        box.pack_start(hint, False, False, 14)
         return box
 
-    def tile(self, name, sub, icon, cb):
+    def chip(self, text, icons, cb):
+        """A small button with an icon and its name side by side (the row under the main button)."""
         b = Gtk.Button()
-        b.get_style_context().add_class("tile")
-        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        if icon:
-            icon.set_halign(Gtk.Align.START)
-            inner.pack_start(icon, False, False, 0)
-        tail = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, valign=Gtk.Align.END)
-        tail.pack_start(label(name, wrap=False), False, False, 0)
-        if sub:
-            s = label(sub, "sub", wrap=False)
-            s.set_ellipsize(3)  # PANGO_ELLIPSIZE_END
-            tail.pack_start(s, False, False, 0)
-        inner.pack_end(tail, False, False, 0)
-        b.add(inner)
-        b.connect("clicked", lambda _b: cb())
+        b.get_style_context().add_class("chip")
+        r = Gtk.Box(spacing=10)
+        img = icons if isinstance(icons, Gtk.Image) else themed_icon(icons, 20)
+        if img:
+            r.pack_start(img, False, False, 0)
+        r.pack_start(label(text, wrap=False), False, False, 0)
+        b.add(r)
+        b.connect("clicked", lambda *_: cb())
         return b
 
-    def hero_card(self, app):
+    def join_button(self, app):
+        """The main app as the one gold button: what it is for in large type, its name below."""
         b = Gtk.Button()
-        b.get_style_context().add_class("herocard")
-        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        img = app_icon(app, 48) or themed_icon(["camera-video-symbolic", "application-x-executable-symbolic"], 44)
+        b.get_style_context().add_class("join")
+        r = Gtk.Box(spacing=18, halign=Gtk.Align.CENTER)
+        img = app_icon(app, 44) or themed_icon(["camera-video-symbolic", "application-x-executable-symbolic"], 40)
         if img:
-            img.set_halign(Gtk.Align.START)
-            inner.pack_start(img, False, False, 0)
-        inner.pack_start(label(app_name(app), "hname", wrap=False), False, False, 4)
-        inner.pack_start(label(APP_LINES.get(app, "Open"), "hsub", wrap=False), False, False, 0)
-        b.add(inner)
+            r.pack_start(img, False, False, 0)
+        col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
+        col.pack_start(label(APP_LINES.get(app, app_name(app)), "jname", wrap=False), False, False, 0)
+        if app in APP_LINES:
+            col.pack_start(label(app_name(app), "jsub", wrap=False), False, False, 0)
+        r.pack_start(col, False, False, 0)
+        b.add(r)
         b.connect("clicked", lambda *_: self.launch("flatpak", "run", app))
         return b
 
     def refresh_start(self):
-        self.start_sound.refresh()
         lic = licence()
-        self.start_head.kind_label.set_text(f"{_(self.cfg['KIND']).upper()} · {place_name(lic)}")
-        self.start_head.kind_label.show()
+        self.start_kind.set_text(f"{_(self.cfg['KIND']).upper()} · {place_name(lic)}")
         clear(self.hero)
-        clear(self.tiles)
-        apps = [a for a in kiosk_apps() if a != RUSTDESK]   # RustDesk is on Licence and support
+        clear(self.chips)
+        apps = [a for a in kiosk_apps() if a != RUSTDESK]   # RustDesk is behind Get help (Licence and support)
         if apps:
-            self.hero.pack_start(self.hero_card(apps[0]), False, False, 0)
+            self.hero.pack_start(self.join_button(apps[0]), False, False, 0)
         for a in apps[1:]:
-            self.tiles.pack_start(self.tile(app_name(a), "", app_icon(a, 32) or
-                                            themed_icon(["application-x-executable-symbolic"], 26),
-                                            lambda a=a: self.launch("flatpak", "run", a)), True, True, 0)
+            self.chips.pack_start(self.chip(app_name(a), app_icon(a, 20) or ["application-x-executable-symbolic"],
+                                            lambda a=a: self.launch("flatpak", "run", a)), False, False, 0)
         url = self.cfg["BROWSER_URL"]
-        self.tiles.pack_start(self.tile("Browser", url.split("//")[-1],
-                                        themed_icon(["web-browser-symbolic", "applications-internet"], 26),
-                                        lambda: self.open_url(url)), True, True, 0)
-        self.tiles.pack_start(self.tile("Settings", "Device, network, support…",
-                                        themed_icon(["emblem-system-symbolic", "preferences-system-symbolic"], 26),
-                                        self.open_settings), True, True, 0)
+        for text, icons, cb in (
+                ("Get help", ["help-browser-symbolic", "dialog-question-symbolic"], lambda: self.open_settings("licence")),
+                ("Browser", ["web-browser-symbolic", "applications-internet"], lambda: self.open_url(url)),
+                ("Settings", ["emblem-system-symbolic", "preferences-system-symbolic"], self.open_settings),
+                ("Power", ["system-shutdown-symbolic"], self.power_menu)):
+            self.chips.pack_start(self.chip(text, icons, cb), False, False, 0)
         self.hero.show_all()
-        self.tiles.show_all()
+        self.chips.show_all()
         clear(self.banner)
         if lic.get("state") in ("expired", "revoked", "unknown"):
             w = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
@@ -1247,29 +1216,37 @@ class Menu(Gtk.ApplicationWindow):
         in_background(device_status, self.show_status)
 
     def show_status(self, rows):
-        """The right column of Start: one row per part of the device, each opening its Settings page."""
-        clear(self.status_rows)
+        """The device's state: an icon per part at the top right (amber when something is wrong, each opening its
+        Settings page, its state as the tooltip), and under the main button what isn't ready, in words."""
+        clear(self.status_icons)
+        problems = []
         for icon, name, text, bad, page in rows:
             b = Gtk.Button()
             ctx = b.get_style_context()
-            ctx.add_class("strow")
+            ctx.add_class("sticon")
             if bad:
                 ctx.add_class("bad")
-            r = Gtk.Box(spacing=14)
-            img = themed_icon([icon, "dialog-information-symbolic"], 20)
-            if img:
-                img.set_valign(Gtk.Align.START)
-                r.pack_start(img, False, False, 0)
-            col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-            col.pack_start(label(name, "stname", wrap=False), False, False, 0)
-            sub = label(text, "stsub", wrap=True)
-            sub.set_max_width_chars(28)
-            col.pack_start(sub, False, False, 0)
-            r.pack_start(col, True, True, 0)
-            b.add(r)
+                problems.append(_(text))
+            b.add(themed_icon([icon, "dialog-information-symbolic"], 22) or Gtk.Label(label=name[:1]))
+            b.set_tooltip_text(f"{_(name)}: {_(text)}")
             b.connect("clicked", lambda _b, p=page: self.open_settings(p))
-            self.status_rows.pack_start(b, False, False, 0)
-        self.status_rows.show_all()
+            self.status_icons.pack_start(b, False, False, 0)
+        self.status_icons.show_all()
+        self.start_note.set_text(" · ".join(problems) if problems else _("Ready for a meeting"))
+        ctx = self.start_note.get_style_context()
+        (ctx.add_class if problems else ctx.remove_class)("bad")
+
+    def power_menu(self):
+        """Log out, Suspend, Restart or Shut down: choosing one in this popup is the confirmation."""
+        d = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.QUESTION,
+                              buttons=Gtk.ButtonsType.NONE, text="Turn this device off?")
+        cmds = {1: ["systemctl", "poweroff"], 2: ["systemctl", "reboot"], 3: ["systemctl", "suspend"],
+                4: ["loginctl", "terminate-session", os.environ.get("XDG_SESSION_ID", "self")]}
+        d.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Log out", 4, "Suspend", 3, "Restart", 2, "Shut down", 1)
+        resp = self.brand(d, 1).run()
+        d.destroy()
+        if resp in cmds:
+            spawn(*cmds[resp])
 
     # ---- the quick panel: over a call, at the right edge
     def quick_view(self):
@@ -2126,8 +2103,31 @@ class Menu(Gtk.ApplicationWindow):
         p.add(sc)
         p.add_adv(row(label("Show"), self.log_what, label("Lines"), self.log_lines,
                       button("Show", self.refresh_logs)))
+        p.add_adv(label("For a technician: a terminal as this device's administrator. It asks for the "
+                        "administrator's password first.", "hint"))
+        p.add_adv(row(button("Open a terminal", self.admin_terminal)))
         self.refreshers["logs"] = self.refresh_logs
         return p
+
+    def admin_terminal(self):
+        """A terminal that starts with `su -l ADMIN`: nothing runs until the administrator's password is typed (the
+        account made at first boot, in wheel), and closing su closes the terminal."""
+        try:
+            admins = grp.getgrnam("wheel").gr_mem
+        except KeyError:
+            admins = []
+        if not shutil.which(TERMINAL):
+            self.message("This device has no terminal.", error=True)
+            return
+        if not admins:
+            self.message("This device has no administrator account. Use SSH or the console (Ctrl+Alt+F2).",
+                         error=True)
+            return
+        who = admins[0]
+        intro = _("Administrator: {}. Type their password.").replace("{}", who)
+        self.launch(TERMINAL, "-title", _("Carino terminal"), "-fa", "Monospace", "-fs", "13",
+                    "-bg", "#14110a", "-fg", "#f2eee3", "-cr", "#eab308", "-geometry", "110x32",
+                    "-e", "sh", "-c", f"printf '%s\\n\\n' {shlex.quote(intro)}; exec su -l {shlex.quote(who)}")
 
     def refresh_logs(self):
         what = self.log_what.get_active_id() or "problems"

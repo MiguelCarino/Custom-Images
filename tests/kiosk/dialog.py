@@ -1,7 +1,7 @@
 #!/usr/bin/python3 -I
 """Show one of the menu's branded dialogs alone, for a screenshot (tests/kiosk/gui.py).
 
-    dialog.py confirm|agree|error SECONDS
+    dialog.py confirm|agree|error|power SECONDS
 
 Under the test's Xvfb a second window of a GTK program paints black, so each dialog is the only
 window of its own program here; on the kiosk they open over the menu as usual.
@@ -27,7 +27,9 @@ texts = {"confirm": ("Shut down now?", None, [("Cancel", 0), ("Shut down", 1)]),
                    "through RustDesk with a password made for this device that only Carino receives, and over SSH "
                    "on Carino's private support network. You can turn it off here at any time.",
                    [("Cancel", 0), ("I agree", 1)]),
-         "error": ("It didn't work.", None, [("OK", 1)])}
+         "error": ("It didn't work.", None, [("OK", 1)]),
+         "power": ("Turn this device off?", None,
+                   [("Cancel", 0), ("Log out", 4), ("Suspend", 3), ("Restart", 2), ("Shut down", 1)])}
 title, secondary, buttons = texts[kind]
 d = Gtk.MessageDialog(modal=False, buttons=Gtk.ButtonsType.NONE, text=title,
                       message_type=Gtk.MessageType.ERROR if kind == "error" else Gtk.MessageType.QUESTION)

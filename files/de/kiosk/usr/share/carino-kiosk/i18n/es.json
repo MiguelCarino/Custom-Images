@@ -3,7 +3,6 @@
  "Close": "Cerrar",
  "Browser": "Navegador",
  "Settings": "Configuración",
- "Device, network, support…": "Dispositivo, red, soporte…",
  "Speaker": "Bocina",
  "Microphone": "Micrófono",
  "No speakers or microphones found.": "No se encontraron bocinas ni micrófonos.",
@@ -262,7 +261,6 @@
  "Leave the call": "Salir de la llamada",
  "Open RustDesk": "Abrir RustDesk",
  "Quick panel": "Panel rápido",
- "Tap a tile to open it. The Windows key brings you back here from any app. Updates are installed while the device restarts.": "Toca un mosaico para abrirlo. La tecla Windows te trae de vuelta aquí desde cualquier app. Las actualizaciones se instalan mientras el equipo se reinicia.",
  "This device": "Este equipo",
  "Touch the screen or press any key for Start": "Toca la pantalla o presiona una tecla para ir a Inicio",
  "Join or start a meeting": "Unirse o iniciar una reunión",
@@ -325,5 +323,16 @@
  "Now: {}": "Ahora: {}",
  "DNS {}": "DNS {}",
  "MAC {}": "MAC {}",
- "ID {}": "ID {}"
+ "ID {}": "ID {}",
+ "Ready for a meeting": "Listo para una reunión",
+ "Get help": "Pedir ayuda",
+ "Power": "Encendido",
+ "Turn this device off?": "¿Apagar este dispositivo?",
+ "The Windows key brings you back here from any app.": "La tecla Windows te trae de vuelta aquí desde cualquier app.",
+ "For a technician: a terminal as this device's administrator. It asks for the administrator's password first.": "Para un técnico: una terminal como administrador de este dispositivo. Primero pide la contraseña del administrador.",
+ "Open a terminal": "Abrir una terminal",
+ "Carino terminal": "Terminal Carino",
+ "This device has no terminal.": "Este dispositivo no tiene terminal.",
+ "This device has no administrator account. Use SSH or the console (Ctrl+Alt+F2).": "Este dispositivo no tiene cuenta de administrador. Usa SSH o la consola (Ctrl+Alt+F2).",
+ "Administrator: {}. Type their password.": "Administrador: {}. Escribe su contraseña."
 }

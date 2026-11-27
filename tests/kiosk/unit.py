@@ -680,6 +680,46 @@ class StartScreen(unittest.TestCase):
         self.assertEqual(rows["Remote support"][4], "licence")
 
 
+class AdminTerminal(unittest.TestCase):
+    """Settings › Logs › Open a terminal: su as the administrator first, never a shell as the kiosk user."""
+
+    class Fake:
+        def __init__(self):
+            self.launched, self.messages = None, []
+
+        def launch(self, *cmd):
+            self.launched = cmd
+
+        def message(self, text, error=False):
+            self.messages.append((text, error))
+
+    def setUp(self):
+        self.saved = (M.grp.getgrnam, M.shutil.which)
+        M.shutil.which = lambda name: "/usr/bin/" + name
+
+    def tearDown(self):
+        M.grp.getgrnam, M.shutil.which = self.saved
+
+    def test_su_as_the_admin(self):
+        M.grp.getgrnam = lambda g: type("G", (), {"gr_mem": ["carino", "other"]})()
+        f = self.Fake()
+        M.Menu.admin_terminal(f)
+        self.assertEqual(f.launched[0], "xterm")
+        script = f.launched[-1]
+        self.assertEqual(f.launched[-3:-1], ("sh", "-c"))
+        self.assertTrue(script.endswith("exec su -l carino"), script)
+
+    def test_no_admin(self):
+        def nogroup(_g):
+            raise KeyError("wheel")
+        for getgr in (nogroup, lambda g: type("G", (), {"gr_mem": []})()):
+            M.grp.getgrnam = getgr
+            f = self.Fake()
+            M.Menu.admin_terminal(f)
+            self.assertIsNone(f.launched)
+            self.assertTrue(f.messages and f.messages[0][1])
+
+
 class Theme(unittest.TestCase):
     def test_openbox_uses_carino(self):
         ns = {"o": "http://openbox.org/3.4/rc"}

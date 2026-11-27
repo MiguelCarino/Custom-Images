@@ -19,14 +19,19 @@
   frames with a gold border and title, the same for Alt+Tab. The menu's own dialogs are frameless cards
   with the mark, a gold edge (red for an error), a gold title and the main button in gold; the
   first-boot notice is `carino-notice` (mark, title, spinner) instead of a grey `xmessage`.
-- **Kiosk menu, tile style:** flat and square, Red Hat Display in large light weights, gold only for
-  what matters most (the main app, the chosen item, the main button). It borrows Metro's tiles and large
-  type, and keeps what Windows 8 lost people with out of it: nothing is hidden behind an edge swipe,
-  Settings keeps its menu on the left with a large back button, and every tile says in words what it
-  is and how it is. Start fills the screen: the kiosk's main app as a gold card, the other apps,
-  Browser and Settings as tiles, sound, and "This device" on the right (network, speaker, microphone,
-  remote support with the RustDesk ID), each row opening its Settings page. `KIND` in `menu.conf`
-  names the device above "Start" ("Meeting room").
+- **Kiosk menu, room panel:** flat and square, Red Hat Display in large light weights, gold only for
+  what matters most (the main button, the chosen item). A meeting room has one job, so Start has one
+  button: the place on top (`KIND` in `menu.conf`, "Meeting room", and the licence's site), the
+  device's state as icons at the top right (network, speaker, microphone, remote support; amber when
+  something is wrong, each opening its Settings page), a large clock and date, the kiosk's main app as
+  the gold button ("Join or start a meeting"), a line under it that says in words what isn't ready
+  ("Ready for a meeting" when nothing is), and a row of small buttons below: the other apps, Get help
+  (Licence and support, with the RustDesk ID), Browser, Settings and Power (one popup: Log out,
+  Suspend, Restart, Shut down). Nothing is hidden behind an edge swipe, and Settings keeps its menu on
+  the left with a large back button. Replaced the tile style (Metro) on 2026-11-27.
+- **Administrator's terminal (kiosk):** Settings › Logs › Show advanced settings › Open a terminal:
+  an `xterm` in the menu's colours that starts on `su -l` as the administrator (the first-boot
+  account in `wheel`), so nothing runs until their password is typed, and closing su closes it.
 - **Quick panel (kiosk):** during a call (a Zoom meeting window) the Windows key opens a strip at the
   right edge instead of Start, so the call stays in view: volume, microphone and sound mute, network,
   Start, and Leave the call (closes the call's window; the app asks leave or end).

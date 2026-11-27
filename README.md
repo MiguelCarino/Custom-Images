@@ -32,9 +32,11 @@ The catalog is derived by scanning `config/purposes/*.conf` — there is no sepa
 catalog file to fall out of sync.
 
 `carino-meeting` is a **video-call and remote-support station**: it boots straight into
-Zoom and RustDesk, with no desktop, launcher or terminal on screen. Both apps are
+Zoom and RustDesk, with no desktop or launcher on screen: Start is a room panel with
+one gold button to join a meeting. Both apps are
 installed from Flathub on first boot (so the first boot needs a network) and updated
-daily; administration is the console or SSH with the account created at first boot. It
+daily; administration is the console, SSH, or the menu's administrator terminal
+(Settings › Logs, advanced), with the account created at first boot. It
 builds and lints but has not been installed on hardware yet — see `SCOPE.md` §4.4.
 
 `carino-pbx` is Asterisk with the **FreePBX 17** web UI, MariaDB, Apache and the PHP 8.2
