@@ -20,7 +20,8 @@ advanced settings" reveals what a technician needs, on Logs also a terminal as t
 
 Licence and support shows no remote options until there is a licence: first the choice between
 entering one and continuing without one. Turning any of it on asks the person to agree first
-(carino-support gets --yes only after they did).
+(carino-support gets --yes only after they did); the remote desktop (RDP) switch runs `carino-support agree`
+with what the device agreed to and rdp.
 
 Root-only changes go through `sudo -n carino-support` / `sudo -n carino-update` (allowed for
 the kiosk account in /etc/sudoers.d/carino-kiosk); networks, power, the device name, time and
@@ -335,6 +336,21 @@ def kv_line(path):
             return f.readline().strip()
     except OSError:
         return ""
+
+
+def rdp_switch_shown(m, online):
+    """The remote desktop switch: only while Carino supports the device (any other mode takes RDP back), and only
+    when carino-support writes rdp= and agreed= to the mode file, so the switch shows the truth and agree keeps
+    the rest."""
+    return online and m.get("mode") == "carino" and "rdp" in m and "agreed" in m
+
+
+def agreed_parts(m, rdp):
+    """What `carino-support agree` gets when the remote desktop switch changes: what this device agreed to (agreed=
+    in the mode file), with rdp or without. The switch is shown only when carino-support writes agreed=, so a part
+    this menu doesn't know about (backup) is kept."""
+    parts = [p for p in m["agreed"].split(",") if p and p not in ("rdp", "none")]
+    return ",".join(parts + (["rdp"] if rdp else [])) or "none"
 
 
 def run(*cmd, root=False, timeout=120):
@@ -766,11 +782,14 @@ def device_status():
         devs, default = audio_devices(kind)
         cur = next(((d, v) for n, d, v in devs if n == default), None)
         rows.append((icon, name, f"{cur[0]} · {cur[1]}%" if cur else f"No {name.lower()} found", cur is None, "sound"))
-    lic, mode = licence(), remote_mode()
+    lic, m = licence(), kv(f"{STATE}/mode")
+    mode = m.get("mode", "none")
     if not lic.get("key"):
         text = "No licence: remote support is off"
     elif mode == "none":
         text = "Off: nobody can connect"
+    elif m.get("rustdesk") == "off":  # chosen, but RustDesk has no server it may use now (carino-support says)
+        text = "Carino support chosen: RustDesk not on now" if mode == "carino" else "RustDesk off: no licence for it"
     else:
         rid = rustdesk_id()
         text = ("Carino can connect" if mode == "carino" else "RustDesk") + \
@@ -1845,6 +1864,11 @@ class Menu(Gtk.ApplicationWindow):
         self.monitoring_row = row(self.monitoring, label("Monitoring: send this device's details to Carino once a day"))
         self.support_opts.pack_start(self.monitoring_row, False, False, 0)
         self.monitoring_handler = self.monitoring.connect("state-set", self.set_monitoring)
+        # RDP is agreed to on its own: choosing Carino above doesn't include it (carino-support remote).
+        self.rdp = Gtk.Switch()
+        self.rdp_row = row(self.rdp, label("Remote desktop: Carino may open a desktop session of its own here"))
+        self.support_opts.pack_start(self.rdp_row, False, False, 0)
+        self.rdp_handler = self.rdp.connect("state-set", self.set_rdp)
         self.support_opts.pack_start(label("RustDesk lets Carino in with this device's own password; anyone else needs the "
                                            "person at the screen to accept, unless an unattended password was set in "
                                            "RustDesk's own settings.", "hint"),
@@ -1929,6 +1953,9 @@ class Menu(Gtk.ApplicationWindow):
         self.mode_buttons.get(m.get("mode", "none"), self.mode_buttons["none"]).set_active(True)
         with self.monitoring.handler_block(self.monitoring_handler):
             self.monitoring.set_state(m.get("monitoring") == "on")
+        self.rdp_row.set_visible(rdp_switch_shown(m, online))
+        with self.rdp.handler_block(self.rdp_handler):
+            self.rdp.set_state(m.get("rdp") == "on")
 
     def decline(self):
         if not self.agree("Use this device without a licence?",
@@ -1964,6 +1991,16 @@ class Menu(Gtk.ApplicationWindow):
             return True
         args = ["carino-support", "monitoring", "on" if on else "off"] + (["--yes"] if on else [])
         self.after(args, "Monitoring is on." if on else "Monitoring is off.", self.refresh_licence, root=True)
+        return False
+
+    def set_rdp(self, _switch, on):
+        if on and not self.agree("Allow Carino's remote desktop?",
+                                 "Carino staff will be able to open a desktop session on this device, over Carino's private support network only, never from the internet. It is a session of Carino's own account, apart from this screen: it doesn't show or control what is on it. It is on while your licence includes it. You can turn it off here at any time."):
+            self.refresh_licence()
+            return True
+        args = ["carino-support", "agree", agreed_parts(kv(f"{STATE}/mode"), on)]
+        self.after(args, "Remote desktop is allowed." if on else "Remote desktop is off.", self.refresh_licence,
+                   root=True)
         return False
 
     def activate(self):

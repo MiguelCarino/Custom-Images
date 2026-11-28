@@ -156,8 +156,9 @@ while :; do
   waiting=0
   for i in "${!ids[@]}"; do
     id="${ids[i]}"
-    # "No remote support" (carino-support remote none): RustDesk stays closed.
-    if [[ "$id" == com.rustdesk.RustDesk ]] && grep -qsx 'mode=none' /var/lib/carino-support/mode; then
+    # "No remote support" (carino-support remote none): RustDesk stays closed. So it does while it has no
+    # server it may use (rustdesk=off: Carino's support not on yet, or no licence for the chosen server).
+    if [[ "$id" == com.rustdesk.RustDesk ]] && grep -qsxE 'mode=none|rustdesk=off' /var/lib/carino-support/mode; then
       continue
     fi
     if (( ! installed[i] )); then

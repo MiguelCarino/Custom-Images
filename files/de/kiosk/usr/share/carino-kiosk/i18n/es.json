@@ -268,6 +268,8 @@
  "Open-source video calls": "Videollamadas de código abierto",
  "No licence: remote support is off": "Sin licencia: el soporte remoto está apagado",
  "Off: nobody can connect": "Apagado: nadie puede conectarse",
+ "Carino support chosen: RustDesk not on now": "Soporte de Carino elegido: RustDesk no está activo ahora",
+ "RustDesk off: no licence for it": "RustDesk apagado: no hay licencia para ello",
  "Carino can connect": "Carino puede conectarse",
  "ID not ready yet": "ID aún no está lista",
  "No speaker found": "No se encontró bocina",
@@ -334,5 +336,10 @@
  "Carino terminal": "Terminal Carino",
  "This device has no terminal.": "Este dispositivo no tiene terminal.",
  "This device has no administrator account. Use SSH or the console (Ctrl+Alt+F2).": "Este dispositivo no tiene cuenta de administrador. Usa SSH o la consola (Ctrl+Alt+F2).",
- "Administrator: {}. Type their password.": "Administrador: {}. Escribe su contraseña."
+ "Administrator: {}. Type their password.": "Administrador: {}. Escribe su contraseña.",
+ "Remote desktop: Carino may open a desktop session of its own here": "Escritorio remoto: Carino puede abrir aquí una sesión de escritorio propia",
+ "Allow Carino's remote desktop?": "¿Permitir el escritorio remoto de Carino?",
+ "Carino staff will be able to open a desktop session on this device, over Carino's private support network only, never from the internet. It is a session of Carino's own account, apart from this screen: it doesn't show or control what is on it. It is on while your licence includes it. You can turn it off here at any time.": "El personal de Carino podrá abrir una sesión de escritorio en este dispositivo, solo por la red privada de soporte de Carino, nunca desde internet. Es una sesión de la cuenta propia de Carino, aparte de esta pantalla: no muestra ni controla lo que hay en ella. Está encendido mientras tu licencia lo incluya. Puedes apagarlo aquí en cualquier momento.",
+ "Remote desktop is allowed.": "El escritorio remoto está permitido.",
+ "Remote desktop is off.": "El escritorio remoto está apagado."
 }

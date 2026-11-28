@@ -29,7 +29,9 @@ so one machine (or one leaked file) never opens the others.
 
 - Root can't log in over SSH.
 - Passwords work **from the local network only** (10/8, 172.16/12, 192.168/16, link-local, ULA). From anywhere
-  else, the support VPN included, it takes a key in `~/.ssh/authorized_keys` or a support certificate.
+  else, the support VPN included, it takes a key in `~/.ssh/authorized_keys` or a support certificate. The
+  VPN's ranges that sit inside those (WireGuard's 10.214.0.0/15, Headscale's fd7a:115c:a1e0::/48) and
+  Headscale's 100.64.0.0/10 are matched first, with no passwords: sshd keeps the first value it sees.
 - A certificate from the support CA logs in **only as `carino-support`**: only that account has a
   principals file (`/usr/share/carino-support/principals/`), so the CA can't be used to log in as the
   customer's own accounts.
@@ -50,8 +52,12 @@ works the same on every image (COSMIC/Hyprland, kiosk, headless).
   with the check-in, like RustDesk's, and staff see it on the machine's page in the console. When RDP goes off,
   Carino Support stops xrdp, locks the account, ends its sessions and removes the rule.
 - `/usr/libexec/carino-rdp` (POST_SCRIPT) sets xrdp up at build: only the `carino-rdp` group may open a session
-  (`AlwaysGroupCheck`, never root), the session is `/etc/xrdp/startwm.sh` (openbox and xterm), and both xrdp
-  services are disabled.
+  (`AlwaysGroupCheck`, never root), the session is `/etc/xrdp/startwm.sh` (openbox and xterm), only TLS is
+  allowed (`security_layer=tls`), and both xrdp services are disabled. It also deletes the key, certificate and
+  `rsakeys.ini` the xrdp package made during the build, so no two machines share them.
+- Each machine makes its own the first time xrdp starts: `xrdp.service.d/10-carino-keys.conf` runs
+  `carino-rdp keys` before xrdp, which makes them only when they are missing, so later starts and image
+  updates keep them.
 
 Connect over the VPN with any RDP client (Remmina, FreeRDP, Windows' own): the machine's VPN address, user
 `carino-rdp`, the password from the console. xrdp's certificate is made on the machine, so the client asks once to
@@ -125,10 +131,17 @@ something off happens at once, even when Carino can't be reached; Carino is told
 
 **Monitoring** (the daily check-in) has its own switch: `sudo carino-support monitoring on|off`, or
 Settings › Remote support. On needs an online licence and agreement; off means the device sends
-Carino nothing. `carino-support off` / `on` are short for `remote none` / `remote carino`. The mode is
+Carino nothing. **Remote desktop (RDP)** is agreed to on its own too: on the kiosk, the switch under it in
+Licence and support (shown while the mode is `carino` and carino-support writes `rdp=` and `agreed=` to its mode
+file) shows the RDP agreement and runs `sudo carino-support agree` with what the device already agreed to (`agreed=`),
+plus or minus `rdp`; elsewhere `sudo carino-support agree …,rdp`.
+`carino-support off` / `on` are short for `remote none` / `remote carino`. The mode is
 rewritten into every account's RustDesk settings (only the server lines) and RustDesk restarts.
 State: `/var/lib/carino-support/state.json` (root-only: the token and keys); `mode` and `licence` (key=value,
-readable by everyone, no secrets) are written for the menu and the kiosk session. An appliance set up by the
+readable by everyone, no secrets) are written for the menu and the kiosk session. The mode file's `mode=` is
+the person's choice; `rustdesk=off` is added while RustDesk has no server it may use (Carino's support not on
+yet, or no licence for the chosen server): the kiosk session keeps RustDesk closed then, as for `mode=none`, and
+the menu says so. An appliance set up by the
 earlier `carino-support` script keeps its licence, mode and RustDesk password: the program takes them over from
 that script's files the first time it runs.
 
@@ -209,7 +222,8 @@ sudo install -m 644 ~/.config/carino-support/rustdesk-server/id_ed25519.pub /var
 | `files/base/etc/sudoers.d/carino-support` | base: passwordless sudo for the support account |
 | `files/base/usr/lib/sysusers.d/carino-support.conf`, `files/base/usr/lib/tmpfiles.d/carino-support.conf` | base: the account (password locked) and its home |
 | `files/base/usr/lib/sysusers.d/carino-rdp.conf`, `files/base/usr/lib/tmpfiles.d/carino-rdp.conf` | base: the remote desktop account (password locked until RDP is on) and its home |
-| `files/base/usr/libexec/carino-rdp` | base: xrdp for `carino-rdp` only, off at boot (POST_SCRIPT) |
+| `files/base/usr/libexec/carino-rdp` | base: xrdp for `carino-rdp` only, off at boot (POST_SCRIPT); `keys` makes the machine's own |
+| `files/base/usr/lib/systemd/system/xrdp.service.d/` | base: xrdp's key and certificate made on the machine before it first starts |
 | `files/base/usr/lib/systemd/system/tailscaled.service.d/` | base: no log upload |
 | `files/desktop-common/etc/skel/.var/app/com.rustdesk.RustDesk/` | desktop-common: RustDesk preset for new accounts |
 | `files/de/kiosk/usr/lib/tmpfiles.d/carino-kiosk.conf` | kiosk (meeting image): the same preset for the `kiosk` account |

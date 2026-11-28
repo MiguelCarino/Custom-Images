@@ -541,7 +541,7 @@ class Support(unittest.TestCase):
         self.assertNotIn("wg_private", self.state())
         self.assertEqual(self.seen[-1][0], "/api/release")
 
-    def test_no_ssh_passwords_from_the_wireguard_vpn(self):
+    def test_no_ssh_passwords_from_the_support_vpn(self):
         subprocess.run(["ssh-keygen", "-A"], capture_output=True)
         def pw(addr):
             r = subprocess.run(["sshd", "-T", "-C", f"addr={addr},user=carino-support,host=x,laddr=10.0.0.1,lport=22"],
@@ -549,8 +549,67 @@ class Support(unittest.TestCase):
             return next((ln.split()[1] for ln in r.stdout.splitlines() if ln.lower().startswith("passwordauthentication")), r.stderr)
         self.assertEqual(pw("10.214.1.5"), "no")    # Carino staff over WireGuard: key or certificate
         self.assertEqual(pw("10.215.3.7"), "no")
+        self.assertEqual(pw("100.64.0.5"), "no")    # and over Headscale, IPv4 or IPv6
+        self.assertEqual(pw("fd7a:115c:a1e0::5"), "no")
+        self.assertEqual(pw("fd12:3456::20"), "yes")  # a local IPv6 (ULA) address keeps them
         self.assertEqual(pw("192.168.0.20"), "yes")  # the local network keeps passwords
         self.assertEqual(pw("203.0.113.9"), "no")
+
+
+class RdpSwitch(unittest.TestCase):
+    def test_agreed_parts(self):
+        carino = {"mode": "carino", "monitoring": "on"}
+        # What carino-support wrote is kept, backup included; only rdp changes.
+        self.assertEqual(M.agreed_parts(dict(carino, agreed="rustdesk,ssh,vpn,monitoring"), True),
+                         "rustdesk,ssh,vpn,monitoring,rdp")
+        self.assertEqual(M.agreed_parts(dict(carino, agreed="rustdesk,ssh,vpn,backup,rdp"), False),
+                         "rustdesk,ssh,vpn,backup")
+        self.assertEqual(M.agreed_parts(dict(carino, agreed="rdp"), False), "none")
+        self.assertEqual(M.agreed_parts(dict(carino, agreed="none"), True), "rdp")
+
+    def test_shown_only_when_carino_support_says(self):
+        m = {"mode": "carino", "rdp": "on", "agreed": "rustdesk,ssh,vpn,rdp"}
+        self.assertTrue(M.rdp_switch_shown(m, True))
+        self.assertFalse(M.rdp_switch_shown(m, False))
+        self.assertFalse(M.rdp_switch_shown(dict(m, mode="public"), True))
+        # An older carino-support writes neither: the switch couldn't show or take back what was agreed.
+        self.assertFalse(M.rdp_switch_shown({"mode": "carino"}, True))
+        self.assertFalse(M.rdp_switch_shown({"mode": "carino", "rdp": "on"}, True))
+        self.assertFalse(M.rdp_switch_shown({"mode": "carino", "agreed": "rustdesk"}, True))
+
+
+class Rdp(unittest.TestCase):
+    RDP = "/usr/libexec/carino-rdp"
+    KEYS = ["/etc/xrdp/cert.pem", "/etc/xrdp/key.pem", "/etc/xrdp/rsakeys.ini"]
+
+    def digest(self):
+        import hashlib
+        out = []
+        for k in self.KEYS:
+            with open(k, "rb") as f:
+                out.append(hashlib.sha256(f.read()).hexdigest())
+        return out
+
+    def test_keys_made_on_the_machine(self):
+        code, out = sh(self.RDP)                                  # the build: no keys left in the image
+        self.assertEqual(code, 0, out)
+        for k in self.KEYS:
+            self.assertFalse(os.path.exists(k), k)
+        with open("/etc/xrdp/xrdp.ini") as f:
+            self.assertIn("\nsecurity_layer=tls\n", f.read())
+        code, out = sh(self.RDP, "keys")                          # before xrdp first starts
+        self.assertEqual(code, 0, out)
+        import grp
+        for k in self.KEYS:
+            st = os.stat(k)
+            self.assertGreater(st.st_size, 0, k)
+            self.assertEqual(stat.S_IMODE(st.st_mode), 0o640, k)
+            self.assertEqual(grp.getgrgid(st.st_gid).gr_name, "xrdp", k)
+        first = self.digest()
+        sh(self.RDP, "keys")                                      # later starts keep them
+        self.assertEqual(self.digest(), first)
+        with open("/usr/lib/systemd/system/xrdp.service.d/10-carino-keys.conf") as f:
+            self.assertIn("ExecStartPre=/usr/libexec/carino-rdp keys", f.read())
 
 
 def pwd_uid(name):
