@@ -72,7 +72,6 @@
  "RustDesk public servers": "servidores públicos de RustDesk",
  "own RustDesk server": "servidor RustDesk propio",
  "hard disk": "disco duro",
- "Rename this device: letters, digits and dashes. Its name on Carino's support network stays the one it had when the licence was entered.": "Cambiar el nombre de este dispositivo: letras, números y guiones. Su nombre en la red de soporte de Carino sigue siendo el que tenía cuando se ingresó la licencia.",
  "Rename": "Cambiar nombre",
  "Use letters, digits and dashes only.": "Usa solo letras, números y guiones.",
  "Every connection of this device: cable, Wi-Fi and the support network.": "Todas las conexiones de este dispositivo: cable, Wi-Fi y la red de soporte.",
@@ -341,5 +340,12 @@
  "Allow Carino's remote desktop?": "¿Permitir el escritorio remoto de Carino?",
  "Carino staff will be able to open a desktop session on this device, over Carino's private support network only, never from the internet. It is a session of Carino's own account, apart from this screen: it doesn't show or control what is on it. It is on while your licence includes it. You can turn it off here at any time.": "El personal de Carino podrá abrir una sesión de escritorio en este dispositivo, solo por la red privada de soporte de Carino, nunca desde internet. Es una sesión de la cuenta propia de Carino, aparte de esta pantalla: no muestra ni controla lo que hay en ella. Está encendido mientras tu licencia lo incluya. Puedes apagarlo aquí en cualquier momento.",
  "Remote desktop is allowed.": "El escritorio remoto está permitido.",
- "Remote desktop is off.": "El escritorio remoto está apagado."
+ "Remote desktop is off.": "El escritorio remoto está apagado.",
+ "Open now": "Abiertas ahora",
+ "Name this device: any text. Its hostname stays as it is and shows in brackets after the name. Empty: the hostname alone.": "Nombre de este dispositivo: cualquier texto. Su nombre de host no cambia y aparece entre paréntesis después del nombre. Vacío: solo el nombre de host.",
+ "Hostname: letters, digits and dashes. Its name on Carino's support network stays the one it had when the licence was entered.": "Nombre de host: letras, números y guiones. Su nombre en la red de soporte de Carino sigue siendo el que tenía cuando se ingresó la licencia.",
+ "Change the hostname": "Cambiar el nombre de host",
+ "Use 64 characters at most.": "Usa 64 caracteres como máximo.",
+ "This device is called by its hostname again.": "Este dispositivo vuelve a llamarse por su nombre de host.",
+ "The hostname is now {}.": "El nombre de host ahora es {}."
 }

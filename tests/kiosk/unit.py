@@ -709,6 +709,30 @@ class StartScreen(unittest.TestCase):
         self.assertEqual(M.call_windows(lx), [("0x01e0000a", "Zoom Meeting")])   # a browser page about a meeting isn't one
         self.assertEqual(M.call_windows(""), [])
 
+    def test_open_windows(self):
+        lx = ("0x01e00004  0 us.zoom.Zoom.zoom        kiosk Zoom Workplace\n"
+              "0x02200003  0 org.gnome.Epiphany.Epiphany kiosk Meeting notes - Web\n"
+              "0x02600003  0 xterm.XTerm              kiosk Carino terminal\n"
+              "0x00a00003  0 carino-menu.Carino-menu  kiosk Carino menu\n"
+              "0x00c00003  0 carino-notice.Carino-notice kiosk Carino\n"
+              "0x00e00003 -1 feh.feh                  kiosk feh\n")
+        self.assertEqual(M.open_windows(lx), [("0x01e00004", "us.zoom.Zoom", "Zoom Workplace"),
+                                              ("0x02200003", "org.gnome.Epiphany", "Meeting notes - Web"),
+                                              ("0x02600003", "xterm", "Carino terminal")])
+        self.assertEqual(M.open_windows(""), [])
+
+    def test_device_name(self):
+        host = M.GLib.get_host_name().split(".")[0]
+        with tempfile.TemporaryDirectory() as d:
+            info = os.path.join(d, "machine-info")
+            self.assertEqual(M.device_name(info), host)                       # no file: the hostname
+            with open(info, "w") as f:
+                f.write('PRETTY_HOSTNAME="Sala de juntas 2"\n')
+            self.assertEqual(M.device_name(info), f"Sala de juntas 2 ({host})")
+            with open(info, "w") as f:
+                f.write(f'PRETTY_HOSTNAME="{host.upper()}"\n')
+            self.assertEqual(M.device_name(info), host)                       # the same name isn't repeated
+
     def test_spaced_id(self):
         self.assertEqual(M.spaced_id("123456789"), "123 456 789")
         self.assertEqual(M.spaced_id("1234567890"), "1 234 567 890")

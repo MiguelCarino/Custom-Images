@@ -25,10 +25,14 @@
   device's state as icons at the top right (network, speaker, microphone, remote support; amber when
   something is wrong, each opening its Settings page), a large clock and date, the kiosk's main app as
   the gold button ("Join or start a meeting"), a line under it that says in words what isn't ready
-  ("Ready for a meeting" when nothing is), and a row of small buttons below: the other apps, Get help
+  ("Ready for a meeting" when nothing is), "Open now" with a button per app window on screen (it
+  brings that window to the front), and a row of small buttons below: the other apps, Get help
   (Licence and support, with the RustDesk ID), Browser, Settings and Power (one popup: Log out,
   Suspend, Restart, Shut down). Nothing is hidden behind an edge swipe, and Settings keeps its menu on
-  the left with a large back button. Replaced the tile style (Metro) on 2026-11-27.
+  the left with a large back button. Start shows the current wallpaper, darkened, behind it all. The
+  device's name is its hostname; Settings › About (advanced) gives it a name of any text (the pretty
+  hostname), shown with the hostname in brackets: "Boardroom (meeting-room-1)". Replaced the tile style
+  (Metro) on 2026-11-27.
 - **Administrator's terminal (kiosk):** Settings › Logs › Show advanced settings › Open a terminal:
   an `xterm` in the menu's colours that starts on `su -l` as the administrator (the first-boot
   account in `wheel`), so nothing runs until their password is typed, and closing su closes it.

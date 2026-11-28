@@ -152,7 +152,10 @@ button.close image { color: #b9b19c; }
 .sticon:hover { background: #2a2414; }
 .sticon image { color: #b9b19c; }
 .sticon.bad image { color: #f59e0b; }
-.roomhint { font-size: 13px; color: #7d745e; }
+.roomhint { font-size: 13px; color: #c9c1aa; }
+.openlbl { font-size: 13px; color: #c9c1aa; letter-spacing: 1px; }
+.chip.openapp { background: rgba(29, 25, 16, 0.85); border-bottom: 3px solid #eab308; }
+.roomdate, .roomnote { color: #e8e2d0; }
 .netstatus { background: transparent; }
 .netstatus label { color: #b9b19c; font-size: 14px; }
 .netstatus image { color: #eab308; }
@@ -759,12 +762,61 @@ def call_windows(wmctrl_lx=None):
     return found
 
 
+def device_name(machine_info="/etc/machine-info"):
+    """This device's name: its hostname, or the name given in Settings › About (the pretty hostname, any text)
+    with the hostname in brackets after it."""
+    host = GLib.get_host_name().split(".")[0]
+    pretty = kv(machine_info).get("PRETTY_HOSTNAME", "").strip()
+    return f"{pretty} ({host})" if pretty and pretty.lower() != host.lower() else host
+
+
 def place_name(lic=None):
     """Where this device is, for the header and Glance: its name, and the licence's site or organization."""
     lic = licence() if lic is None else lic
     where = lic.get("site") or lic.get("org") or ""
-    name = GLib.get_host_name().split(".")[0]
+    name = device_name()
     return f"{name} · {where}" if where else name
+
+
+# Windows that are part of the kiosk itself, never listed as open apps: the menu, Glance, the setup notice.
+OWN_TITLES = {"Carino menu", "Carino glance", "Carino"}
+
+
+def open_windows(wmctrl_lx=None):
+    """[(window id, app id, title)] of the apps open on screen, for Start's "Open now" row, from `wmctrl -lx`. The
+    app id is the window's class name (a Flatpak's is its id, e.g. us.zoom.Zoom)."""
+    if wmctrl_lx is None:
+        ok, wmctrl_lx = run("wmctrl", "-lx", timeout=5)
+        if not ok:
+            return []
+    found = []
+    for line in wmctrl_lx.splitlines():
+        parts = line.split(None, 4)
+        if len(parts) < 4 or parts[1] == "-1":          # sticky windows are part of the desktop
+            continue
+        title = parts[4].strip() if len(parts) == 5 else ""
+        app = parts[2].split(".")
+        app = ".".join(app[:-1]) if len(app) > 1 else app[0]   # instance.Class: the instance
+        if title in OWN_TITLES or app.lower().startswith("carino"):
+            continue
+        found.append((parts[0], app, title or app))
+    return found
+
+
+def wallpaper_pixbuf(w, h):
+    """The wallpaper carino-wallpaper shows now, filling w x h (cropped to fit), or None. Slow (a 4K PNG): call
+    it off the UI thread."""
+    ok, path = run(WALLPAPER_SET, "--path", timeout=10)
+    try:
+        pb = GdkPixbuf.Pixbuf.new_from_file(path.strip()) if ok and path.strip() else None
+    except GLib.Error:
+        pb = None
+    if pb is None or w < 1 or h < 1:
+        return None
+    scale = max(w / pb.get_width(), h / pb.get_height())   # fill the screen, crop the rest
+    pb = pb.scale_simple(max(w, int(pb.get_width() * scale)), max(h, int(pb.get_height() * scale)),
+                         GdkPixbuf.InterpType.BILINEAR)
+    return pb.new_subpixbuf((pb.get_width() - w) // 2, (pb.get_height() - h) // 2, w, h)
 
 
 # What the big gold card on Start says under the app's name.
@@ -1136,8 +1188,9 @@ class Menu(Gtk.ApplicationWindow):
     # ---- Start, the room panel: the place on top with the device's state as icons, a large clock, one gold
     # button for the main app, a line that says in words what isn't ready, and everything else small below.
     def start_view(self):
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        box.get_style_context().add_class("bg")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)   # no "bg": draw_wallpaper paints it
+        self.start_wall, self.start_wall_key = None, None
+        box.connect("draw", self.draw_wallpaper)
         top = Gtk.Box(spacing=8, margin_start=32, margin_end=20, margin_top=16)
         self.start_kind = label("", "kind", wrap=False)
         self.start_kind.set_valign(Gtk.Align.CENTER)
@@ -1167,6 +1220,8 @@ class Menu(Gtk.ApplicationWindow):
         self.start_note.set_max_width_chars(60)
         center.pack_start(self.start_note, False, False, 10)
         box.pack_start(center, True, True, 0)
+        self.open_row = Gtk.Box(spacing=10, halign=Gtk.Align.CENTER, margin_bottom=14)
+        box.pack_start(self.open_row, False, False, 0)
         self.chips = Gtk.Box(spacing=10, halign=Gtk.Align.CENTER)
         box.pack_start(self.chips, False, False, 0)
         hint = label("The Windows key brings you back here from any app.", "roomhint", xalign=0.5, wrap=False)
@@ -1233,6 +1288,45 @@ class Menu(Gtk.ApplicationWindow):
             self.banner.pack_start(w, False, False, 0)
             self.banner.show_all()
         in_background(device_status, self.show_status)
+        in_background(open_windows, self.show_open)
+        x, y, w, h = screen_area(self)
+        in_background(lambda: (run(WALLPAPER_SET, "--path", timeout=10)[1].strip(), w, h), self.load_wallpaper)
+
+    def load_wallpaper(self, key):
+        """The wallpaper behind Start: loaded again only when the design or the screen size changed."""
+        if key == self.start_wall_key:
+            return
+
+        def done(pb):
+            self.start_wall, self.start_wall_key = pb, key
+            self.views.queue_draw()
+        in_background(lambda: wallpaper_pixbuf(key[1], key[2]), done)
+
+    def draw_wallpaper(self, widget, cr):
+        """Paints the wallpaper, darkened so the text stays readable, under Start's own widgets."""
+        if self.start_wall is None:
+            return False
+        a = widget.get_allocation()
+        Gdk.cairo_set_source_pixbuf(cr, self.start_wall, (a.width - self.start_wall.get_width()) / 2,
+                                    (a.height - self.start_wall.get_height()) / 2)
+        cr.paint()
+        cr.set_source_rgba(0.04, 0.03, 0.015, 0.55)
+        cr.paint()
+        return False
+
+    def show_open(self, wins):
+        """The apps open now, under the main button: one button each that brings its window to the front."""
+        clear(self.open_row)
+        if wins:
+            self.open_row.pack_start(label("Open now", "openlbl", wrap=False), False, False, 4)
+        for wid, app, title in wins[:6]:
+            text = title if len(title) <= 28 else title[:27] + "…"
+            b = self.chip(text, app_icon(app, 20) or ["application-x-executable-symbolic"],
+                          lambda w=wid: (spawn("wmctrl", "-i", "-a", w), self.hide()))
+            b.get_style_context().add_class("openapp")
+            b.set_tooltip_text(title)
+            self.open_row.pack_start(b, False, False, 0)
+        self.open_row.show_all()
 
     def show_status(self, rows):
         """The device's state: an icon per part at the top right (amber when something is wrong, each opening its
@@ -1402,15 +1496,19 @@ class Menu(Gtk.ApplicationWindow):
         p.add(row(logo(260, 115), center=True))
         self.about_name = p.add(label("…", "big", xalign=0.5))
         self.about = p.add(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4))
-        self.name_entry = Gtk.Entry(placeholder_text="meeting-room-1")
-        p.add_adv(label("Rename this device: letters, digits and dashes. Its name on Carino's support network stays "
-                        "the one it had when the licence was entered."))
+        self.name_entry = Gtk.Entry(placeholder_text="Boardroom")
+        p.add_adv(label("Name this device: any text. Its hostname stays as it is and shows in brackets after the "
+                        "name. Empty: the hostname alone."))
         p.add_adv(row(self.name_entry, button("Rename", self.set_name)))
+        self.host_entry = Gtk.Entry(placeholder_text="meeting-room-1")
+        p.add_adv(label("Hostname: letters, digits and dashes. Its name on Carino's support network stays the one it "
+                        "had when the licence was entered."))
+        p.add_adv(row(self.host_entry, button("Change the hostname", self.set_hostname)))
         self.refreshers["about"] = self.refresh_about
         return p
 
     def refresh_about(self):
-        self.about_name.set_text(GLib.get_host_name())
+        self.about_name.set_text(device_name())
 
         def work():
             ok, out = run("carino-support", "checkin", "--print", root=True)
@@ -1454,10 +1552,20 @@ class Menu(Gtk.ApplicationWindow):
         in_background(work, done)
 
     def set_name(self):
-        name = self.name_entry.get_text().strip().lower()
-        if not name or len(name) > 63 or not all(c.isalnum() or c == "-" for c in name):
+        """The pretty hostname: what Start, Glance and About call this device, with the hostname in brackets."""
+        name = " ".join(self.name_entry.get_text().split())
+        if len(name) > 64:
+            return self.message("Use 64 characters at most.", error=True)
+        done = f"This device is now called {name}." if name else "This device is called by its hostname again."
+        self.after(["hostnamectl", "set-hostname", "--pretty", name], done, self.refresh_about,
+                   clear_=(self.name_entry,))
+
+    def set_hostname(self):
+        host = self.host_entry.get_text().strip().lower()
+        if not host or len(host) > 63 or not all(c.isalnum() or c == "-" for c in host):
             return self.message("Use letters, digits and dashes only.", error=True)
-        self.after(["hostnamectl", "set-hostname", name], f"This device is now called {name}.", self.refresh_about)
+        self.after(["hostnamectl", "set-hostname", "--static", host], f"The hostname is now {host}.",
+                   self.refresh_about, clear_=(self.host_entry,))
 
     # Network: one card per interface, with its connection type and settings
     def page_network(self):
@@ -2227,17 +2335,8 @@ class Glance(Gtk.Window):
 
     @staticmethod
     def wallpaper(w, h):
-        ok, path = run(WALLPAPER_SET, "--path", timeout=10)
-        try:
-            pb = GdkPixbuf.Pixbuf.new_from_file(path.strip()) if ok and path.strip() else None
-        except GLib.Error:
-            pb = None
-        if pb is None:
-            return Gtk.Box()
-        scale = max(w / pb.get_width(), h / pb.get_height())   # fill the screen, crop the rest
-        pb = pb.scale_simple(max(w, int(pb.get_width() * scale)), max(h, int(pb.get_height() * scale)),
-                             GdkPixbuf.InterpType.BILINEAR)
-        return Gtk.Image.new_from_pixbuf(pb.new_subpixbuf((pb.get_width() - w) // 2, (pb.get_height() - h) // 2, w, h))
+        pb = wallpaper_pixbuf(w, h)
+        return Gtk.Image.new_from_pixbuf(pb) if pb else Gtk.Box()
 
     def tick(self):
         now = GLib.DateTime.new_now_local()

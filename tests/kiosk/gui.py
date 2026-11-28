@@ -47,6 +47,12 @@ def steps(app):
                 sw.set_active(True)
         yield f"{i + 2:02d}-{p}", show
 
+    # An app open on screen: Start lists it under "Open now" (an xterm stands in, as the meeting app isn't here)
+    def open_app():
+        app.other = subprocess.Popen(["xterm", "-title", "Meeting notes", "-geometry", "60x10+40+40"])
+    yield "86-app-opened", open_app
+    yield "87-start-open-apps", w.show_start
+
     # Licensed, in Carino mode, with a RustDesk ID: Start's status column and the Support page
     def licensed():
         os.makedirs(m.STATE, exist_ok=True)
@@ -107,7 +113,7 @@ def drive(app):
         try:
             name, act = next(it)
         except StopIteration:
-            for p in ("notice", "glance"):
+            for p in ("notice", "glance", "other"):
                 if getattr(app, p, None):
                     getattr(app, p).terminate()
             app.quit()

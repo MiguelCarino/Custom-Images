@@ -58,6 +58,15 @@ if (( ${#lang_vars[@]} )); then
   systemctl --user try-restart xdg-desktop-portal.service xdg-desktop-portal-gtk.service 2>/dev/null
 fi
 
+# The user's systemd learns this X display, then starts the session target, which brings up
+# graphical-session.target: the portals (xdg-desktop-portal: Requisite=graphical-session.target)
+# start only inside it. Without it every Flatpak's portal request ended in "Dependency failed".
+dbus-update-activation-environment --systemd DISPLAY XAUTHORITY XDG_SESSION_ID XDG_SESSION_TYPE 2>/dev/null ||
+  systemctl --user import-environment DISPLAY XAUTHORITY XDG_SESSION_ID XDG_SESSION_TYPE 2>/dev/null
+systemctl --user start carino-kiosk-session.target 2>/dev/null ||
+  logger -t carino-kiosk "couldn't start carino-kiosk-session.target: the portals won't start"
+trap 'systemctl --user stop carino-kiosk-session.target 2>/dev/null' EXIT
+
 # A kiosk screen must not blank or power down by itself.
 xset s off -dpms s noblank 2>/dev/null
 xsetroot -solid '#14110a' 2>/dev/null

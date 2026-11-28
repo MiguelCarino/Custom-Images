@@ -1,0 +1,14 @@
+# The kiosk's X session, for the user's systemd (started and stopped by carino-kiosk-session).
+#
+# Plain openbox starts no graphical-session.target, and Fedora's xdg-desktop-portal.service has
+# Requisite=graphical-session.target: every time a Flatpak app (Zoom, the browser) asked for a
+# portal, systemd logged "Dependency failed for Portal service" and the app got no file chooser,
+# no "open in browser" and no screen sharing. graphical-session.target can't be started by hand
+# (RefuseManualStart), so this target binds it, the way a desktop's own session target does.
+[Unit]
+Description=Carino kiosk session (X11, openbox)
+Documentation=file:///usr/libexec/carino-kiosk-session
+BindsTo=graphical-session.target
+Before=graphical-session.target
+Wants=graphical-session-pre.target
+After=graphical-session-pre.target
