@@ -250,6 +250,12 @@ _iso_one() {
   fi
 
   mkdir -p "$out_dir"
+  # The previous ISO goes first: if this build or the move below fails, no older ISO is left at the
+  # path looking like the new one (2026-11-28: a device was installed from a 4-day-old ISO that way).
+  if [[ -f "${out_dir}/install.iso" ]]; then
+    rm -f "${out_dir}/install.iso"
+    info "removed the previous output/${name}/install.iso"
+  fi
   info "building ISO for ${ref} → output/${name}/install.iso (privileged, needs sudo)"
   sudo podman run --privileged --rm \
     -v "${out_dir}:/output" \
