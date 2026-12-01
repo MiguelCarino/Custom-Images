@@ -2079,7 +2079,7 @@ class Menu(Gtk.ApplicationWindow):
         if mode == "custom":
             args += [self.custom_host.get_text().strip(), self.custom_key.get_text().strip()]
         texts = {"carino": ("Let Carino Systems connect to this device?",
-                            "Carino will be able to connect to help at any time, without someone accepting at the screen: through RustDesk with a password made for this device that only Carino receives, and over SSH on Carino's private support network. You can turn it off here at any time."),
+                            "Carino will be able to connect to help at any time, without someone accepting at the screen: through RustDesk with a password made for this device that only Carino receives, and over SSH on Carino's private support network. Ads and trackers are blocked on this device too (nothing about what is visited is sent to Carino). You can turn it off here at any time."),
                  "public": ("Allow remote control through RustDesk?",
                             "Anyone you give this device's RustDesk ID and password to will be able to see and control "
                             "its screen. Carino can't connect."),
@@ -2118,7 +2118,7 @@ class Menu(Gtk.ApplicationWindow):
         isolated = key.upper().replace(" ", "").startswith("CISO")
         if not isolated and not self.agree(
                 "Activate Carino support and monitoring?",
-                "\u2022 Carino will be able to connect to help at any time, without someone accepting at the screen: through RustDesk with a password made for this device that only Carino receives, and over SSH on Carino's private support network." "\n"
+                "\u2022 Carino will be able to connect to help at any time, without someone accepting at the screen: through RustDesk with a password made for this device that only Carino receives, and over SSH on Carino's private support network. Ads and trackers are blocked on this device too (nothing about what is visited is sent to Carino)." "\n"
                 "\u2022 Once a day this device will send Carino its details: name, make, model, serial number, processor, memory, storage, graphics, system version, network addresses, and its RustDesk ID and Carino's RustDesk password. Never your files or anything typed." "\n\n"
                 "Both can be turned off at any time here, in Licence and support."):
             return
