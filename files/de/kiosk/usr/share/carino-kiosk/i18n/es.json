@@ -188,6 +188,8 @@
  "Monitoring is off.": "El monitoreo está apagado.",
  "Activate Carino support and monitoring?": "¿Activar el soporte y el monitoreo de Carino?",
  "Activating… this takes up to a minute.": "Activando… tarda hasta un minuto.",
+ "Still working… Carino Support is finishing another change first. This can take a few minutes.": "Sigue trabajando… Carino Support está terminando otro cambio primero. Puede tardar unos minutos.",
+ "Still working after {} minutes. It finishes on its own: look again here in a few minutes.": "Sigue trabajando después de {} minutos. Termina solo: vuelve a mirar aquí en unos minutos.",
  "Licence saved.": "Licencia guardada.",
  "Activated. Carino support and monitoring are on.": "Activado. El soporte y el monitoreo de Carino están encendidos.",
  "This licence is in use on every device it covers": "Esta licencia ya se usa en todos los dispositivos que cubre",

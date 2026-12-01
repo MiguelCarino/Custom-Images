@@ -39,6 +39,7 @@ import shlex
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -364,6 +365,42 @@ def run(*cmd, root=False, timeout=120):
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
         return r.returncode == 0, (r.stdout + ("\n" + r.stderr if r.returncode else "")).strip()
     except (OSError, subprocess.TimeoutExpired) as e:
+        return False, str(e)
+
+
+# carino-support's changes (activate, remote, agree, monitoring, nolicence, remove, checkin) may take minutes: the
+# command first waits up to 40 s for an apply the service is making, then checks in with Carino (up to a minute) and
+# applies. The menu says it's still working after STILL_AFTER seconds and stops waiting after SUPPORT_LIMIT; the command
+# itself is never stopped (one stopped halfway would leave its change half made).
+STILL_AFTER = 60
+SUPPORT_LIMIT = 15 * 60
+
+
+def run_support(*cmd, still=None, limit=SUPPORT_LIMIT):
+    """(ok, output) of a carino-support command as root, waited for as long as it takes (up to limit seconds). Its
+    output goes to files of its own, not pipes, so it finishes even when the menu stops waiting or is closed. still()
+    runs once on the UI thread when it takes longer than STILL_AFTER."""
+    try:
+        with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+            p = subprocess.Popen(("sudo", "-n", *cmd), stdin=subprocess.DEVNULL, stdout=out, stderr=err,
+                                 start_new_session=True)  # not stopped with the menu either
+            try:
+                p.wait(timeout=min(STILL_AFTER, limit))
+            except subprocess.TimeoutExpired:
+                if still:
+                    GLib.idle_add(still)
+                try:
+                    p.wait(timeout=max(limit - STILL_AFTER, 0))
+                except subprocess.TimeoutExpired:
+                    return False, (f"Still working after {limit // 60} minutes. It finishes on its own: "
+                                   "look again here in a few minutes.")
+            out.seek(0)
+            err.seek(0)
+            text = out.read().decode(errors="replace").strip()
+            if p.returncode:
+                text = "\n".join(t for t in (text, err.read().decode(errors="replace").strip()) if t)
+            return p.returncode == 0, text
+    except OSError as e:
         return False, str(e)
 
 
@@ -1132,7 +1169,8 @@ class Menu(Gtk.ApplicationWindow):
         self.launch("flatpak", "run", BROWSER, url)
 
     def after(self, cmd, ok_text, then=None, clear_=(), root=False, timeout=60):
-        """Run cmd off the UI thread, say how it went, then refresh."""
+        """Run cmd off the UI thread, say how it went, then refresh. carino-support's are waited for as long as they
+        take (run_support), saying so on the licence page after a minute."""
         def done(res):
             ok, out = res
             self.message(ok_text if ok else (out or "It didn't work."), error=not ok)
@@ -1140,7 +1178,15 @@ class Menu(Gtk.ApplicationWindow):
                 e.set_text("")
             if then:
                 then()
-        in_background(lambda: run(*cmd, root=root, timeout=timeout), done)
+        if root and cmd[0] == "carino-support":
+            in_background(lambda: run_support(*cmd, still=self.still_working), done)
+        else:
+            in_background(lambda: run(*cmd, root=root, timeout=timeout), done)
+
+    def still_working(self):
+        self.lic_text.set_text("Still working… Carino Support is finishing another change first. "
+                               "This can take a few minutes.")
+        return False
 
     def header(self, title, back=False, kind=None):
         """Back (in Settings), the kind of device and where it is, the title in large type; then the network,
@@ -2147,7 +2193,7 @@ class Menu(Gtk.ApplicationWindow):
             if ok:
                 self.key_entry.set_text("")
             self.refresh_licence()
-        in_background(lambda: run(*cmd, root=True, timeout=180), done)
+        in_background(lambda: run_support(*cmd, still=self.still_working), done)
 
     def choose_machine(self, machines):
         """The licence is full: the device to remove from it (its id), or None."""
@@ -2187,7 +2233,7 @@ class Menu(Gtk.ApplicationWindow):
             self.message((out.splitlines()[-1] if out else "Licence removed.") if ok else (out or "It didn't work."),
                          error=not ok)
             self.refresh_licence()
-        in_background(lambda: run("carino-support", "remove", "--yes", root=True, timeout=90), done)
+        in_background(lambda: run_support("carino-support", "remove", "--yes", still=self.still_working), done)
 
     def checkin_now(self):
         self.after(["carino-support", "checkin"], "Sent.", self.refresh_licence, root=True)

@@ -556,6 +556,54 @@ class Support(unittest.TestCase):
         self.assertEqual(pw("203.0.113.9"), "no")
 
 
+class SupportCommands(unittest.TestCase):
+    """carino-support's changes are waited for past the old 60 s limit and never stopped halfway (run_support)."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        fake_bin(self.tmp, "sudo", '[ "$1" = -n ] && shift; exec "$@"')
+        self.path, self.glib, self.still_after = os.environ["PATH"], M.GLib, M.STILL_AFTER
+        os.environ["PATH"] = self.tmp + ":" + self.path
+        self.stills = []
+        M.GLib = type("G", (), {"idle_add": staticmethod(lambda f, *a: f(*a))})
+        M.STILL_AFTER = 1
+
+    def tearDown(self):
+        os.environ["PATH"], M.GLib, M.STILL_AFTER = self.path, self.glib, self.still_after
+        shutil.rmtree(self.tmp)
+
+    def test_slow_command_finishes_and_says_still_working(self):
+        ok, out = M.run_support("sh", "-c", "sleep 2; echo done", still=lambda: self.stills.append(1))
+        self.assertEqual((ok, out), (True, "done"))
+        self.assertEqual(self.stills, [1])
+
+    def test_quick_command_says_nothing_more(self):
+        ok, out = M.run_support("sh", "-c", "echo fine", still=lambda: self.stills.append(1))
+        self.assertEqual((ok, out, self.stills), (True, "fine", []))
+
+    def test_failure_shows_its_error(self):
+        ok, out = M.run_support("sh", "-c", "echo partly; echo broken >&2; exit 3")
+        self.assertFalse(ok)
+        self.assertEqual(out, "partly\nbroken")
+
+    def test_never_stopped_after_the_limit(self):
+        mark = os.path.join(self.tmp, "finished")
+        ok, out = M.run_support("sh", "-c", f"sleep 3; echo late; touch {mark}", limit=2)
+        self.assertFalse(ok)
+        self.assertTrue(out.startswith("Still working after"))
+        for _ in range(50):
+            if os.path.exists(mark):
+                break
+            time.sleep(0.1)
+        self.assertTrue(os.path.exists(mark), "the command was stopped instead of left to finish")
+
+    def test_licence_commands_use_it(self):
+        with open(MENU, encoding="utf-8") as f:
+            text = f.read()
+        self.assertNotIn('run("carino-support", "remove"', text)
+        self.assertNotIn("timeout=180", text)
+
+
 class RdpSwitch(unittest.TestCase):
     def test_agreed_parts(self):
         carino = {"mode": "carino", "monitoring": "on"}
