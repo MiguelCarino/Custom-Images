@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# carino-image-trust — build-time POST_SCRIPT of the base layer: updates come only from images Carino signed.
+#
+# The appliances follow registry.carino.systems/carino-<image> (bootc upgrade, weekly: carino-update). Writes
+# /etc/containers/policy.json, which takes precedence over Fedora's /usr/share/containers/policy.json: Fedora's
+# rules as they are, plus one: an image from registry.carino.systems needs a sigstore signature made with
+# Carino's key (/usr/share/pki/containers/carino-images.pub; the private half is on the Beelink,
+# /etc/beelink/images-sign/, where the image runner signs every push). Anything else from there is refused.
+# The signatures' location: /etc/containers/registries.d/carino.yaml.
+set -euo pipefail
+
+key=/usr/share/pki/containers/carino-images.pub
+if ! grep -q 'BEGIN PUBLIC KEY' "$key" 2>/dev/null; then
+  echo "carino-image-trust: $key is missing. It is the Beelink's /etc/beelink/images-sign/key.pub" >&2
+  echo "  (made by install-all.sh): copy it to files/base/usr/share/pki/containers/carino-images.pub" >&2
+  exit 1
+fi
+
+jq --arg key "$key" '.transports.docker["registry.carino.systems"] =
+    [{"type": "sigstoreSigned", "keyPath": $key, "signedIdentity": {"type": "matchRepository"}}]' \
+  /usr/share/containers/policy.json > /etc/containers/policy.json
+jq -e '.transports.docker["registry.carino.systems"][0].type == "sigstoreSigned"' /etc/containers/policy.json >/dev/null

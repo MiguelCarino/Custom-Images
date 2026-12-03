@@ -3,7 +3,7 @@
 # Chain: base desktop-common de/cosmic-hyprland purpose:gaming
 # Build: podman build -f generated/carino-gaming/Containerfile generated/carino-gaming/context
 
-FROM localhost/carino-layer-de-cosmic-hyprland:latest
+FROM registry.carino.systems/carino-layer-de-cosmic-hyprland:latest
 
 LABEL org.opencontainers.image.title="carino-gaming" \
       org.opencontainers.image.description="Gaming: gamescope, mangohud, gamemode, wine, input tooling" \

@@ -3,7 +3,7 @@
 # Chain: base desktop-common de/cosmic-hyprland purpose:imagenology
 # Build: podman build -f generated/carino-imagenology/Containerfile generated/carino-imagenology/context
 
-FROM localhost/carino-layer-de-cosmic-hyprland:latest
+FROM registry.carino.systems/carino-layer-de-cosmic-hyprland:latest
 
 LABEL org.opencontainers.image.title="carino-imagenology" \
       org.opencontainers.image.description="Medical imaging: DICOM toolchain, scientific Python, display calibration" \

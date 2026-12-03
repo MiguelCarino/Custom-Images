@@ -3,7 +3,7 @@
 # Chain: base desktop-common de/cosmic-hyprland purpose:llms
 # Build: podman build -f generated/carino-llms/Containerfile generated/carino-llms/context
 
-FROM localhost/carino-layer-de-cosmic-hyprland:latest
+FROM registry.carino.systems/carino-layer-de-cosmic-hyprland:latest
 
 LABEL org.opencontainers.image.title="carino-llms" \
       org.opencontainers.image.description="Local LLMs: ollama, llama.cpp, whisper.cpp, Python tooling" \

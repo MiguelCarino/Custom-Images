@@ -3,7 +3,7 @@
 # Chain: base desktop-common de/kiosk purpose:meeting
 # Build: podman build -f generated/carino-meeting/Containerfile files/purposes/meeting
 
-FROM localhost/carino-layer-de-kiosk:latest
+FROM registry.carino.systems/carino-layer-de-kiosk:latest
 
 LABEL org.opencontainers.image.title="carino-meeting" \
       org.opencontainers.image.description="Meeting and remote-support station: boots straight into Zoom and RustDesk, nothing else on screen" \

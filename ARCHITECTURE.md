@@ -260,7 +260,7 @@ One per layer, `generated/<layer-or-image-name>/Containerfile`:
 # header comment: generated-by, layer, chain position, regen command
 FROM <parent ref>
 LABEL org.opencontainers.image.title=... description=...
-# Repo RPMs (if any):    RUN dnf -y install https://…/x-release.rpm
+# Repo RPMs (if any):    RUN rpm -i --nodeps --nosignature https://…/x-release.rpm
 # COPRs (if any):        RUN dnf -y copr enable ...
 # Packages (if any):     RUN dnf -y install ... && dnf clean all
 # Files (if files dir):  COPY files-root/ /      (build context trick, see below)

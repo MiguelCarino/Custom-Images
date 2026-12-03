@@ -1,0 +1,75 @@
+# images.yml: builds the appliance images and publishes them, signed, to registry.carino.systems, where every
+# Carino appliance's weekly `bootc upgrade` (carino-update) reads its own. Runs on the Beelink's image runner
+# (label bootc: carino/beelink's forgejo-runner-images.service, user images, straight on the host with rootless
+# Podman, so the layers stay cached between runs). The runner gives the signing key (SIGN_KEY,
+# SIGN_PASSPHRASE_FILE: /etc/beelink/images-sign/); build.sh refuses to push unsigned.
+#
+# When: a push to main, Saturdays (before the appliances' weekly check: Fedora's updates reach them every week),
+# or by hand: git/ci run Custom-Images images.yml [main] [image=<name>]
+# Each image is built and pushed on its own: one that fails doesn't keep the others from updating; the run is
+# red when any failed.
+name: images
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', 'research/**', 'legacy/**', '*.md', 'tests/**']
+  schedule:
+    - cron: '0 2 * * 6'
+  workflow_dispatch:
+    inputs:
+      image:
+        description: 'One image (gaming, general, ...), or all'
+        required: false
+        default: all
+
+concurrency:
+  group: images
+  cancel-in-progress: false
+
+jobs:
+  images:
+    runs-on: bootc
+    timeout-minutes: 360
+    steps:
+      - name: Check out (git)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init -q .
+          git -c "http.extraHeader=Authorization: token $TOKEN" fetch -q --depth=1 \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git -c advice.detachedHead=false checkout -q FETCH_HEAD
+          git log -1 --format='%h %s'
+
+      - name: Build and push, signed
+        env:
+          # Carino Support's release (lib/carino-support.sh): a job's own token can't download release files
+          FORGEJO_TOKEN: ${{ secrets.RELEASE_READ_TOKEN }}
+          WANT: ${{ github.event.inputs.image || 'all' }}
+        run: |
+          set -uo pipefail
+          [ -n "$FORGEJO_TOKEN" ] || { echo "::error::the org secret RELEASE_READ_TOKEN is missing (sudo install-all.sh on the Beelink makes it)"; exit 1; }
+          [ -r "${SIGN_KEY:-}" ] || { echo "::error::no signing key: this runs on the Beelink's image runner only"; exit 1; }
+          if [ "$WANT" = all ]; then
+            images=$(for f in config/purposes/*.conf; do basename "$f" .conf; done)
+          else
+            images=$WANT
+          fi
+          failed=""
+          for p in $images; do
+            echo "::group::$p"
+            if ./build.sh build "$p" --push; then
+              echo "$p: published"
+            else
+              echo "::error::$p failed"
+              failed="$failed $p"
+            fi
+            echo "::endgroup::"
+          done
+          # Old layers the new builds replaced (the images and the cache stay)
+          podman image prune -f >/dev/null || true
+          if [ -n "$failed" ]; then
+            echo "::error::not published:$failed (the machines keep their current image)"
+            exit 1
+          fi

@@ -3,7 +3,7 @@
 # Chain: base desktop-common de/cosmic-hyprland
 # Build: podman build -f generated/carino-layer-de-cosmic-hyprland/Containerfile generated/carino-layer-de-cosmic-hyprland/context
 
-FROM localhost/carino-layer-desktop-common:latest
+FROM registry.carino.systems/carino-layer-desktop-common:latest
 
 LABEL org.opencontainers.image.title="carino-layer-de-cosmic-hyprland" \
       org.opencontainers.image.description="COSMIC desktop plus Hyprland tiling session, greeted by cosmic-greeter" \

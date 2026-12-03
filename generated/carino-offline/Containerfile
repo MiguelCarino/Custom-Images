@@ -3,7 +3,7 @@
 # Chain: base de/headless purpose:offline
 # Build: podman build -f generated/carino-offline/Containerfile files/purposes/offline
 
-FROM localhost/carino-layer-de-headless:latest
+FROM registry.carino.systems/carino-layer-de-headless:latest
 
 LABEL org.opencontainers.image.title="carino-offline" \
       org.opencontainers.image.description="Intranet keystone appliance: authoritative and recursive DNS, LAN time, internal-CA trust store, an RPM mirror and offline content over HTTP, and the sneakernet media pipeline" \

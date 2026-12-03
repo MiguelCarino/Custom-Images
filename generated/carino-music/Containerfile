@@ -3,7 +3,7 @@
 # Chain: base desktop-common de/cosmic-hyprland purpose:music
 # Build: podman build -f generated/carino-music/Containerfile generated/carino-music/context
 
-FROM localhost/carino-layer-de-cosmic-hyprland:latest
+FROM registry.carino.systems/carino-layer-de-cosmic-hyprland:latest
 
 LABEL org.opencontainers.image.title="carino-music" \
       org.opencontainers.image.description="Music production: DAWs, plugin suites, low-latency audio tuning" \

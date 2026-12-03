@@ -570,10 +570,11 @@ surface minimal. Revisit in the package phase if session scoping consistency mat
    it builds no packages, patches nothing, and hosts no repository, so "Carino Linux" was
    rejected as claiming work the project does not do. Repository directory rename and the
    `linux`/`images` subdomain remain the owner's call.
-4. **Where do published artifacts live?** Registry choice (§10) fixes the `bootc switch`
-   ref shape and the site's `RELEASES` map; nothing is published yet.
-5. **Image signing.** If people `bootc switch` to the registry, unsigned images are a
-   supply-chain question. Unaddressed.
+4. ~~Where do published artifacts live?~~ **RESOLVED (2026-12-03).** registry.carino.systems
+   on the Beelink, licensed machines only; refs `registry.carino.systems/carino-<image>:latest`
+   and `:<fedora>-<yyyymmdd>` (UPDATES.md). The site's `RELEASES` map is still open.
+5. ~~Image signing.~~ **RESOLVED (2026-12-03).** sigstore signatures on every push; the base
+   layer's policy.json refuses registry.carino.systems images without Carino's (UPDATES.md).
 6. **Boot `carino-pbx` and run the first-boot install** (rev 5, §4.2). The image builds
    and everything in it is verified, but `/usr/libexec/freepbx-setup` has never executed
    on a real machine. Until it has, the FreePBX half of that image is a claim, not a
@@ -691,4 +692,4 @@ Status re-checked against `setup.sh` on 2026-07-27.
 | **osbuild + COPR** | The traditional-Workstation backend must pull Hyprland from a COPR through a blueprint — prove this early (§9b). |
 | **ISO size** | Existing medical ISO is 5.4 GB; `llms` alone is an 8–9 GB layer before a desktop. |
 | **`carino-offline` is unbuilt and unbooted** | Every claim in §4.3 comes from repository queries and from inspecting the built `carino-layer-de-headless`, not from a running machine. The port-53 arbitration is the part that fails silently if it fails (§8.3). Separately, the appliance's *content* is not in the image and never will be — roughly 180 GB of Kiwix and up to 600 GB of package mirror arrive by rsync or by courier — so a correctly built box does nothing useful until they land, and that gap is measured in terabytes and weeks rather than in packages. |
-| **Nothing is published or signed** | No registry, no ISO, no image signatures, and the `composer-cli` path in §9b has never been run end to end. Every download control on the site is a deliberate placeholder (`RELEASES` map) rather than a dead link. |
+| **Publishing is new** | The registry and signing (UPDATES.md) are in place but no appliance has updated through them yet; no ISO is published, and the `composer-cli` path in §9b has never been run end to end. Every download control on the site is a deliberate placeholder (`RELEASES` map) rather than a dead link. |

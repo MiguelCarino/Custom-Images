@@ -3,7 +3,7 @@
 # Chain: base desktop-common de/kiosk
 # Build: podman build -f generated/carino-layer-de-kiosk/Containerfile files/de/kiosk
 
-FROM localhost/carino-layer-desktop-common:latest
+FROM registry.carino.systems/carino-layer-desktop-common:latest
 
 LABEL org.opencontainers.image.title="carino-layer-de-kiosk" \
       org.opencontainers.image.description="Kiosk session: X11 autologin into openbox, running only the apps a purpose lists" \

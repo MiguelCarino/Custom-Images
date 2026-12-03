@@ -1,0 +1,6 @@
+# Carino's OS images (registry.carino.systems) carry sigstore signatures stored next to them in the registry
+# (tag sha256-<digest>.sig): bootc and podman fetch them there, and /etc/containers/policy.json (carino-image-trust)
+# accepts an image only when Carino's key signed it.
+docker:
+  registry.carino.systems:
+    use-sigstore-attachments: true

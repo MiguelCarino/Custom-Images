@@ -3,7 +3,7 @@
 # Chain: base desktop-common de/cosmic-hyprland purpose:general
 # Build: podman build -f generated/carino-general/Containerfile generated/carino-general/context
 
-FROM localhost/carino-layer-de-cosmic-hyprland:latest
+FROM registry.carino.systems/carino-layer-de-cosmic-hyprland:latest
 
 LABEL org.opencontainers.image.title="carino-general" \
       org.opencontainers.image.description="General-purpose desktop: browsing, mail, office, media" \

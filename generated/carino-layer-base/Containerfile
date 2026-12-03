@@ -42,5 +42,9 @@ RUN chmod +x /tmp/post.sh && /tmp/post.sh && rm -f /tmp/post.sh
 COPY usr/libexec/carino-rdp /tmp/post.sh
 RUN chmod +x /tmp/post.sh && /tmp/post.sh && rm -f /tmp/post.sh
 
+# Post script
+COPY usr/libexec/carino-image-trust /tmp/post.sh
+RUN chmod +x /tmp/post.sh && /tmp/post.sh && rm -f /tmp/post.sh
+
 # Lint the resulting bootc image
 RUN bootc container lint

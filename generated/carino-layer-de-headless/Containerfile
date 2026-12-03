@@ -3,7 +3,7 @@
 # Chain: base de/headless
 # Build: podman build -f generated/carino-layer-de-headless/Containerfile generated/carino-layer-de-headless/context
 
-FROM localhost/carino-layer-base:latest
+FROM registry.carino.systems/carino-layer-base:latest
 
 LABEL org.opencontainers.image.title="carino-layer-de-headless" \
       org.opencontainers.image.description="Headless server session: console and SSH, no desktop stack at all" \

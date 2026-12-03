@@ -147,11 +147,16 @@ emit_layer_containerfile() {
     # Repository-definition RPMs (§4) — third-party repos that are not COPRs
     # (Remi, RPM Fusion …) arrive as a release RPM installed from its URL.
     # First, because COPRs and PACKAGES may both resolve against them.
+    # With rpm, not dnf: they require fedora-release, which the base layer swaps
+    # for generic-release (carino-release); generic-release provides the same
+    # system-release(N), and these RPMs hold only repo files and keys. Their own
+    # signature isn't checked (their key is inside them; dnf didn't check a
+    # package given by URL either); the packages from their repos are.
     if [[ -n "$repo_rpms" ]]; then
       printf '\n# Third-party repository definitions\n'
       # word-splitting the list is intended
       # shellcheck disable=SC2086
-      printf 'RUN dnf -y install %s\n' "$(echo $repo_rpms)"
+      printf 'RUN rpm -i --nodeps --nosignature %s\n' "$(echo $repo_rpms)"
     fi
 
     # COPRs — enabled before install, left enabled (§4). fedora-bootc ships

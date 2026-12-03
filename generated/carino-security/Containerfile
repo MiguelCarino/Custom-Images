@@ -3,7 +3,7 @@
 # Chain: base desktop-common de/cosmic-hyprland purpose:security
 # Build: podman build -f generated/carino-security/Containerfile generated/carino-security/context
 
-FROM localhost/carino-layer-de-cosmic-hyprland:latest
+FROM registry.carino.systems/carino-layer-de-cosmic-hyprland:latest
 
 LABEL org.opencontainers.image.title="carino-security" \
       org.opencontainers.image.description="Security work: packet capture, recon, forensics, malware triage" \

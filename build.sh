@@ -40,6 +40,8 @@ Commands:
   build     [IMAGE|all] [--push]
                                 Generate + podman build in dependency order; --push
                                 publishes the final images (never carino-layer-* intermediates)
+                                as :TAG and :<fedora>-<date>, signed with SIGN_KEY and
+                                SIGN_PASSPHRASE_FILE (required for any registry but localhost)
   iso       IMAGE|all           Build installer ISOs via bootc-image-builder
                                 into output/<image>/install.iso (needs sudo + built images)
   blueprint [IMAGE|all]         Emit an osbuild blueprint TOML (experimental, default: all)
@@ -200,11 +202,30 @@ cmd_build() {
   # ---- Push only the published images, never the intermediates -----------
   if (( PUSH )); then
     for p in "${purposes[@]}"; do
-      ref="$(layer_image_ref "purpose:$p")"
-      info "pushing ${ref}"
-      podman push "$ref"
+      push_image "$(layer_image_ref "purpose:$p")"
     done
   fi
+}
+
+# push_image — $1 = a built image's ref. Pushes it as it is (:TAG) and as <FEDORA_VERSION>-<yyyymmdd> (UTC), so an
+# earlier build can be switched back to; the Beelink's monthly prune keeps the newest dated tags. Signed with
+# sigstore when SIGN_KEY (private key) and SIGN_PASSPHRASE_FILE are set: the appliances' policy.json
+# (carino-image-trust) refuses registry.carino.systems images without Carino's signature, so a push anywhere but
+# localhost without them is refused here first.
+push_image() {
+  local ref="$1" dated
+  dated="${ref%:*}:${FEDORA_VERSION}-$(date -u +%Y%m%d)"
+  local -a sign=()
+  if [[ -n ${SIGN_KEY:-} ]]; then
+    [[ -r $SIGN_KEY && -r ${SIGN_PASSPHRASE_FILE:-} ]] \
+      || die "SIGN_KEY ($SIGN_KEY) and SIGN_PASSPHRASE_FILE (${SIGN_PASSPHRASE_FILE:-unset}) must be readable"
+    sign=(--sign-by-sigstore-private-key "$SIGN_KEY" --sign-passphrase-file "$SIGN_PASSPHRASE_FILE")
+  elif [[ $REGISTRY != localhost ]]; then
+    die "pushing to ${REGISTRY} needs SIGN_KEY and SIGN_PASSPHRASE_FILE: its images must be signed"
+  fi
+  info "pushing ${ref} and ${dated##*/}${sign[*]:+ (signed)}"
+  podman push "${sign[@]}" "$ref"
+  podman push "${sign[@]}" "$ref" "docker://${dated}"
 }
 
 # _iso_one — $1 = purpose id -> installer ISO at output/<image>/install.iso.
@@ -249,6 +270,9 @@ _iso_one() {
     warn "copy config/iso.toml.example to config/iso.toml and set a user first."
   fi
 
+  # Installed machines follow ref for their updates (bootc upgrade): on localhost no update ever arrives.
+  [[ $REGISTRY != localhost ]] \
+    || warn "REGISTRY=localhost: machines installed from this ISO will never get an update"
   mkdir -p "$out_dir"
   # The previous ISO goes first: if this build or the move below fails, no older ISO is left at the
   # path looking like the new one (2026-11-28: a device was installed from a 4-day-old ISO that way).
@@ -262,7 +286,7 @@ _iso_one() {
     -v /var/lib/containers/storage:/var/lib/containers/storage \
     "${cfg_mount[@]}" \
     quay.io/centos-bootc/bootc-image-builder:latest \
-    --type iso --rootfs "${ROOTFS:-ext4}" "${cfg_flag[@]}" --local "$ref"
+    --type iso --rootfs "${ROOTFS:-ext4}" "${cfg_flag[@]}" --target-imgref "$ref" --local "$ref"
 
   # bootc-image-builder emits bootiso/install.iso; surface it at the §5 path.
   # The builder ran as root, so the move and ownership fix need sudo too.
