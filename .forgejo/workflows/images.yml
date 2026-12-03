@@ -26,6 +26,12 @@ concurrency:
   group: images
   cancel-in-progress: false
 
+# The image runner runs jobs straight on the host, where git would open its pager (less) and wait for a terminal
+# that never comes (run #1 hung there for hours on `git log`)
+env:
+  GIT_PAGER: cat
+  PAGER: cat
+
 jobs:
   images:
     runs-on: bootc
@@ -40,7 +46,7 @@ jobs:
           git -c "http.extraHeader=Authorization: token $TOKEN" fetch -q --depth=1 \
             "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
           git -c advice.detachedHead=false checkout -q FETCH_HEAD
-          git log -1 --format='%h %s'
+          git --no-pager log -1 --format='%h %s'
 
       - name: Build and push, signed
         env:
