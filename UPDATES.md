@@ -35,7 +35,7 @@ appliance: carino-update.timer (weekly) ── bootc upgrade ──────�
    - Flatpaks update in place.
    - `carino-update status` shows the last check.
 6. **The ISOs** (`./build.sh iso`) point the installed system at `registry.carino.systems/carino-<image>:latest`
-   (`--target-imgref`).
+   (the ISO's install switches to the image it was made from).
    - Machines installed from the first ISOs followed `localhost/carino-<image>`, where no update arrives.
      Carino Support switches them to the registry once.
 

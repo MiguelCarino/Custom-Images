@@ -240,6 +240,13 @@ _iso_one() {
   local uid rid
   uid="$(podman image inspect --format '{{.Id}}' "$ref" 2>/dev/null || true)"
   rid="$(sudo podman image inspect --format '{{.Id}}' "$ref" 2>/dev/null || true)"
+  # Not built here: the published image, the one the machines will update to (licensed reads come through nginx;
+  # this host reads without a login)
+  if [[ -z "$uid" && -z "$rid" && $REGISTRY != localhost ]]; then
+    info "pulling the published ${ref} into root container storage"
+    sudo podman pull -q "$ref" >/dev/null || die "couldn't pull ${ref} — or build it here: ./build.sh build $p"
+    rid="$(sudo podman image inspect --format '{{.Id}}' "$ref" 2>/dev/null || true)"
+  fi
   [[ -n "$uid" || -n "$rid" ]] \
     || die "image ${ref} not found locally — run: ./build.sh build $p"
   if [[ -n "$uid" && "$uid" != "$rid" ]]; then
@@ -270,7 +277,8 @@ _iso_one() {
     warn "copy config/iso.toml.example to config/iso.toml and set a user first."
   fi
 
-  # Installed machines follow ref for their updates (bootc upgrade): on localhost no update ever arrives.
+  # Installed machines follow ref for their updates (bootc upgrade): the ISO's install switches to the image it was
+  # made from (bootc-image-builder has no --target-imgref any more), so on localhost no update ever arrives.
   [[ $REGISTRY != localhost ]] \
     || warn "REGISTRY=localhost: machines installed from this ISO will never get an update"
   mkdir -p "$out_dir"
@@ -286,7 +294,7 @@ _iso_one() {
     -v /var/lib/containers/storage:/var/lib/containers/storage \
     "${cfg_mount[@]}" \
     quay.io/centos-bootc/bootc-image-builder:latest \
-    --type iso --rootfs "${ROOTFS:-ext4}" "${cfg_flag[@]}" --target-imgref "$ref" --local "$ref"
+    --type iso --rootfs "${ROOTFS:-ext4}" "${cfg_flag[@]}" --local "$ref"
 
   # bootc-image-builder emits bootiso/install.iso; surface it at the §5 path.
   # The builder ran as root, so the move and ownership fix need sudo too.
