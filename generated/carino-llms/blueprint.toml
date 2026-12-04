@@ -10,22 +10,112 @@
 #     affected packages: cosmic-session cosmic-comp cosmic-greeter greetd cosmic-settings cosmic-panel cosmic-applets cosmic-launcher cosmic-files cosmic-term cosmic-icon-theme xdg-desktop-portal-cosmic hyprland xdg-desktop-portal-hyprland swaylock swayidle swaybg waybar fuzzel mako grim slurp foot mate-polkit gnome-keyring xorg-x11-server-Xwayland qt6-qtwayland cosmic-initial-setup
 #
 # NOTE: flatpaks are installed on first boot (§8), not representable here:
-#   org.mozilla.firefox com.jeffser.Alpaca io.podman_desktop.PodmanDesktop
+#   org.mozilla.firefox com.rustdesk.RustDesk com.jeffser.Alpaca io.podman_desktop.PodmanDesktop
 #
 # DROPPED — static files and post-install scripts. The Containerfile path
 # mirrors these into the image; a blueprint has no equivalent, so the
 # classic image will NOT contain them:
+#   layer base mirrors files/base into / — not representable:
+#     /etc/containers/registries.d/carino.yaml
+#     /etc/ssh/sshd_config.d/30-carino-support.conf
+#     /etc/sudoers.d/carino-support
+#     /usr/bin/carino-update
+#     /usr/lib/systemd/system/carino-support-init.service
+#     /usr/lib/systemd/system/carino-support.service
+#     /usr/lib/systemd/system/carino-update.service
+#     /usr/lib/systemd/system/carino-update.timer
+#     /usr/lib/systemd/system/tailscaled.service.d/10-carino-no-logs.conf
+#     /usr/lib/systemd/system/xrdp.service.d/10-carino-keys.conf
+#     /usr/lib/sysusers.d/carino-rdp.conf
+#     /usr/lib/sysusers.d/carino-support.conf
+#     /usr/lib/tmpfiles.d/carino-rdp.conf
+#     /usr/lib/tmpfiles.d/carino-support.conf
+#     /usr/libexec/carino-boot-splash
+#     /usr/libexec/carino-image-trust
+#     /usr/libexec/carino-rdp
+#     /usr/libexec/carino-release
+#     /usr/libexec/carino-repos-compat
+#     /usr/share/carino-support/principals/carino-support
+#     /usr/share/carino-support/ssh-ca.pub
+#     /usr/share/carino-support/support.conf
+#     /usr/share/pki/containers/carino-images.pub
+#     /usr/share/plymouth/themes/carino/carino.plymouth
+#     /usr/share/plymouth/themes/carino/watermark.png
+#   layer base runs POST_SCRIPT 'usr/libexec/carino-repos-compat usr/libexec/carino-release usr/libexec/carino-boot-splash usr/libexec/carino-rdp usr/libexec/carino-image-trust' — not representable
 #   layer desktop-common mirrors files/desktop-common into / — not representable:
+#     /etc/skel/.var/app/com.rustdesk.RustDesk/config/rustdesk/RustDesk2.toml
 #     /usr/lib/systemd/system/flatpak-setup.service
 #     /usr/libexec/flatpak-setup
+#     /usr/share/backgrounds/carino/1080x1920/carino-01-sharp-gold.png
+#     /usr/share/backgrounds/carino/1080x1920/carino-02-lockup.png
+#     /usr/share/backgrounds/carino/1080x1920/carino-03-echo.png
+#     /usr/share/backgrounds/carino/1080x1920/carino-04-contour.png
+#     /usr/share/backgrounds/carino/1080x1920/carino-05-fleet.png
+#     /usr/share/backgrounds/carino/1080x1920/carino-06-construction.png
+#     /usr/share/backgrounds/carino/1080x1920/carino-07-macro.png
+#     /usr/share/backgrounds/carino/1080x1920/carino-08-blueprint.png
+#     /usr/share/backgrounds/carino/1080x1920/carino-09-aurora.png
+#     /usr/share/backgrounds/carino/1080x1920/carino-10-daylight.png
+#     /usr/share/backgrounds/carino/1920x1200/carino-01-sharp-gold.png
+#     /usr/share/backgrounds/carino/1920x1200/carino-02-lockup.png
+#     /usr/share/backgrounds/carino/1920x1200/carino-03-echo.png
+#     /usr/share/backgrounds/carino/1920x1200/carino-04-contour.png
+#     /usr/share/backgrounds/carino/1920x1200/carino-05-fleet.png
+#     /usr/share/backgrounds/carino/1920x1200/carino-06-construction.png
+#     /usr/share/backgrounds/carino/1920x1200/carino-07-macro.png
+#     /usr/share/backgrounds/carino/1920x1200/carino-08-blueprint.png
+#     /usr/share/backgrounds/carino/1920x1200/carino-09-aurora.png
+#     /usr/share/backgrounds/carino/1920x1200/carino-10-daylight.png
+#     /usr/share/backgrounds/carino/2560x1080/carino-01-sharp-gold.png
+#     /usr/share/backgrounds/carino/2560x1080/carino-02-lockup.png
+#     /usr/share/backgrounds/carino/2560x1080/carino-03-echo.png
+#     /usr/share/backgrounds/carino/2560x1080/carino-04-contour.png
+#     /usr/share/backgrounds/carino/2560x1080/carino-05-fleet.png
+#     /usr/share/backgrounds/carino/2560x1080/carino-06-construction.png
+#     /usr/share/backgrounds/carino/2560x1080/carino-07-macro.png
+#     /usr/share/backgrounds/carino/2560x1080/carino-08-blueprint.png
+#     /usr/share/backgrounds/carino/2560x1080/carino-09-aurora.png
+#     /usr/share/backgrounds/carino/2560x1080/carino-10-daylight.png
+#     /usr/share/backgrounds/carino/3840x2160/carino-01-sharp-gold.png
+#     /usr/share/backgrounds/carino/3840x2160/carino-02-lockup.png
+#     /usr/share/backgrounds/carino/3840x2160/carino-03-echo.png
+#     /usr/share/backgrounds/carino/3840x2160/carino-04-contour.png
+#     /usr/share/backgrounds/carino/3840x2160/carino-05-fleet.png
+#     /usr/share/backgrounds/carino/3840x2160/carino-06-construction.png
+#     /usr/share/backgrounds/carino/3840x2160/carino-07-macro.png
+#     /usr/share/backgrounds/carino/3840x2160/carino-08-blueprint.png
+#     /usr/share/backgrounds/carino/3840x2160/carino-09-aurora.png
+#     /usr/share/backgrounds/carino/3840x2160/carino-10-daylight.png
+#     /usr/share/backgrounds/carino/README
+#     /usr/share/fedora-images/flatpak-languages
+#   layer purpose:llms mirrors files/purposes/llms into / — not representable:
+#     /etc/motd.d/carino-llms
+#     /usr/bin/carino-import-ollama-models
+#     /usr/lib/systemd/system/llama-server-models.path
+#     /usr/lib/systemd/system/llama-server-models.service
+#     /usr/lib/tmpfiles.d/carino-llms.conf
+#     /usr/share/applications/carino-llama-chat.desktop
+#     /usr/share/containers/systemd/llama-server.container
 #
 # OMITTED from [customizations.services].enabled — osbuild runs
 # `systemctl enable` during the build and a missing unit fails it.
 # Re-add each once its unit is provisioned host-side:
+#   carino-update.timer (unit ships only in a FILES_DIR, layer base)
+#   carino-support.service (unit ships only in a FILES_DIR, layer base)
+#   carino-support-init.service (unit ships only in a FILES_DIR, layer base)
 #   flatpak-setup.service (unit ships only in a FILES_DIR, layer desktop-common)
+#   llama-server-models.path (unit ships only in a FILES_DIR, layer purpose:llms)
+#
+# MASKS KEPT, COMPENSATING FILES DROPPED — these masks DO carry into the
+# blueprint, but the static files that made each one survivable do not
+# (see DROPPED above). Masking a unit without whatever re-owned the path
+# it held, or whatever took over the job it was doing, leaves the classic
+# image with that function simply missing rather than replaced. Provision
+# the equivalent host-side, or drop the mask too:
+#   bootc-fetch-apply-updates.timer (layer base, whose static files / POST_SCRIPT are dropped)
 
 name = "carino-llms"
-description = "Local LLMs: ollama, llama.cpp, whisper.cpp, Python tooling"
+description = "Local LLMs: llama.cpp (llama-server), whisper.cpp, Python tooling"
 version = "0.0.1"
 distro = "fedora-45"
 
@@ -52,6 +142,48 @@ name = "smartmontools"
 
 [[packages]]
 name = "lsof"
+
+[[packages]]
+name = "pciutils"
+
+[[packages]]
+name = "usbutils"
+
+[[packages]]
+name = "openssh-server"
+
+[[packages]]
+name = "sudo"
+
+[[packages]]
+name = "tailscale"
+
+[[packages]]
+name = "wireguard-tools"
+
+[[packages]]
+name = "xrdp"
+
+[[packages]]
+name = "xorgxrdp"
+
+[[packages]]
+name = "openbox"
+
+[[packages]]
+name = "xterm"
+
+[[packages]]
+name = "nftables"
+
+[[packages]]
+name = "plymouth"
+
+[[packages]]
+name = "plymouth-theme-spinner"
+
+[[packages]]
+name = "redhat-display-fonts"
 
 [[packages]]
 name = "initial-setup"
@@ -100,6 +232,30 @@ name = "power-profiles-daemon"
 
 [[packages]]
 name = "wl-clipboard"
+
+[[packages]]
+name = "alsa-sof-firmware"
+
+[[packages]]
+name = "alsa-ucm"
+
+[[packages]]
+name = "alsa-utils"
+
+[[packages]]
+name = "pipewire-utils"
+
+[[packages]]
+name = "NetworkManager-wifi"
+
+[[packages]]
+name = "iwlwifi-mvm-firmware"
+
+[[packages]]
+name = "iwlwifi-dvm-firmware"
+
+[[packages]]
+name = "wireless-regdb"
 
 [[packages]]
 name = "cosmic-session"
@@ -186,12 +342,6 @@ name = "qt6-qtwayland"
 name = "cosmic-initial-setup"
 
 [[packages]]
-name = "ollama"
-
-[[packages]]
-name = "llama-cpp"
-
-[[packages]]
 name = "whisper-cpp"
 
 [[packages]]
@@ -218,5 +368,12 @@ name = "nvtop"
 [[packages]]
 name = "radeontop"
 
+[[packages]]
+name = "ollama"
+
+[customizations.kernel]
+append = "rhgb quiet"
+
 [customizations.services]
-enabled = ["initial-setup.service", "cosmic-greeter.service", "ollama.service"]
+enabled = ["initial-setup.service", "cosmic-greeter.service", "podman-auto-update.timer"]
+masked = ["bootc-fetch-apply-updates.timer"]

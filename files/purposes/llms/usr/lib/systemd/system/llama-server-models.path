@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch /srv/models for models added or removed (llama-server lists the folder only when it starts)
+
+[Path]
+PathChanged=/var/srv/models
+Unit=llama-server-models.service
+
+[Install]
+WantedBy=paths.target

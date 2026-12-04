@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Llama Chat
+GenericName=Local AI chat
+Comment=Chat with the models in /srv/models (llama.cpp's llama-server on this computer)
+Exec=xdg-open http://127.0.0.1:8080/
+Icon=internet-chat
+Terminal=false
+Categories=Network;Chat;Utility;
+Keywords=llm;ai;llama;llama.cpp;chat;gguf;

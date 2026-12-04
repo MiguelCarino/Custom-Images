@@ -1,0 +1,14 @@
+
+  carino-llms — local language models with llama.cpp
+
+  Chat        http://127.0.0.1:8080/      (Llama Chat, built into llama-server)
+  API         http://127.0.0.1:8080/v1    (OpenAI-compatible: /v1/chat/completions, /v1/models)
+  Models      /srv/models                 one .gguf per model, or a folder per model (the parts of a
+                                          split model, or a model and its mmproj-*.gguf for images)
+              hf download <org>/<repo> <file>.gguf --local-dir /srv/models
+              The list updates by itself when the folder changes.
+  Service     systemctl status llama-server · journalctl -u llama-server
+
+  Ollama is installed but off. Its models into /srv/models: sudo carino-import-ollama-models
+  To run it as well (port 11434): sudo systemctl enable --now ollama
+

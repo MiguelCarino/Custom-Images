@@ -33,6 +33,8 @@ appliance: carino-update.timer (weekly) ── bootc upgrade ──────�
    - ostree switches to it at the next shutdown or restart. The previous image stays available
      (`bootc rollback`).
    - Flatpaks update in place.
+   - `carino-llms`: its llama.cpp server container (`llama-server.service`) updates in place every day
+     (`podman-auto-update.timer`), and goes back to the previous one if the new one doesn't start.
    - `carino-update status` shows the last check.
 6. **The ISOs** (`./build.sh iso`) point the installed system at `registry.carino.systems/carino-<image>:latest`
    (the ISO's install switches to the image it was made from).

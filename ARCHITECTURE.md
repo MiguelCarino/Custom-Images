@@ -301,8 +301,11 @@ That last row is a correctness requirement, not a preference: osbuild runs
 `systemctl enable` during the build, and a missing unit fails the whole build. Emitting
 the enable would produce a blueprint that cannot build at all, so the name is omitted and
 listed in the header for re-adding once the unit is provisioned host-side. Units that
-come from packages (`gdm.service`, `tuned.service`, `ollama.service`, …) are unaffected —
-only units the layer mirrors in itself are omitted.
+come from packages (`gdm.service`, `tuned.service`, `podman-auto-update.timer`, …) are unaffected —
+only units the layer mirrors in itself are omitted. A Quadlet (`*.container` under
+`/usr/share/containers/systemd/`, such as `llms`' `llama-server.container`) is a static file like any
+other: it is never listed in `SERVICES_ENABLE` (systemd generates its unit at boot, so there is nothing to
+`systemctl enable` at build time; its own `[Install]` section enables it), and a blueprint drops it.
 
 ## 11. Starter package sets (this phase only)
 

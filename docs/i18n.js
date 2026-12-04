@@ -113,7 +113,7 @@ const I18N = {
         'Capture, recon and forensics: Wireshark, nmap, Sleuth Kit, YARA, radare2. No desktop automounter.': 'Captura, reconocimiento y forense: Wireshark, nmap, Sleuth Kit, YARA, radare2. Sin automontaje de escritorio.',
         'Steam, Lutris and Wine with gamescope, MangoHud and GameMode. Tear-free, per-output VRR.': 'Steam, Lutris y Wine con gamescope, MangoHud y GameMode. Sin tearing, VRR por salida.',
         'Ardour, Qtractor, Hydrogen and Carla on a low-latency stack: threadirqs, tuned, no file indexer.': 'Ardour, Qtractor, Hydrogen y Carla sobre una pila de baja latencia: threadirqs, tuned, sin indexador de archivos.',
-        'Ollama, llama.cpp, whisper.cpp and ramalama on the leanest session, so the desktop holds least VRAM.': 'Ollama, llama.cpp, whisper.cpp y ramalama en la sesión más ligera, para que el escritorio ocupe la mínima VRAM.',
+        'llama.cpp model server with a browser chat and an OpenAI-compatible API, plus whisper.cpp and ramalama, on the leanest session so the desktop holds least VRAM.': 'Servidor de modelos llama.cpp con chat en el navegador y API compatible con OpenAI, más whisper.cpp y ramalama, en la sesión más ligera para que el escritorio ocupe la mínima VRAM.',
         'Asterisk with the FreePBX web UI, MariaDB and PHP 8.2. Headless appliance — no desktop at all.': 'Asterisk con la interfaz web de FreePBX, MariaDB y PHP 8.2. Equipo sin escritorio: ningún entorno gráfico.',
         'bind, chrony, Caddy and Kiwix: names, time, trust, packages and content for a LAN with no working WAN.': 'bind, chrony, Caddy y Kiwix: nombres, hora, confianza, paquetes y contenido para una LAN sin salida a internet.',
         // Accessibility labels
@@ -220,7 +220,7 @@ const I18N = {
         'Capture, recon and forensics: Wireshark, nmap, Sleuth Kit, YARA, radare2. No desktop automounter.': 'Captura, reconhecimento e forense: Wireshark, nmap, Sleuth Kit, YARA, radare2. Sem montagem automática no desktop.',
         'Steam, Lutris and Wine with gamescope, MangoHud and GameMode. Tear-free, per-output VRR.': 'Steam, Lutris e Wine com gamescope, MangoHud e GameMode. Sem tearing, VRR por saída.',
         'Ardour, Qtractor, Hydrogen and Carla on a low-latency stack: threadirqs, tuned, no file indexer.': 'Ardour, Qtractor, Hydrogen e Carla numa pilha de baixa latência: threadirqs, tuned, sem indexador de arquivos.',
-        'Ollama, llama.cpp, whisper.cpp and ramalama on the leanest session, so the desktop holds least VRAM.': 'Ollama, llama.cpp, whisper.cpp e ramalama na sessão mais enxuta, para o desktop ocupar o mínimo de VRAM.',
+        'llama.cpp model server with a browser chat and an OpenAI-compatible API, plus whisper.cpp and ramalama, on the leanest session so the desktop holds least VRAM.': 'Servidor de modelos llama.cpp com chat no navegador e API compatível com OpenAI, além de whisper.cpp e ramalama, na sessão mais enxuta para o desktop ocupar o mínimo de VRAM.',
         'Asterisk with the FreePBX web UI, MariaDB and PHP 8.2. Headless appliance — no desktop at all.': 'Asterisk com a interface web do FreePBX, MariaDB e PHP 8.2. Appliance headless — sem desktop algum.',
         'bind, chrony, Caddy and Kiwix: names, time, trust, packages and content for a LAN with no working WAN.': 'bind, chrony, Caddy e Kiwix: nomes, hora, confiança, pacotes e conteúdo para uma LAN sem saída para a internet.',
         // Accessibility labels
@@ -327,7 +327,7 @@ const I18N = {
         'Capture, recon and forensics: Wireshark, nmap, Sleuth Kit, YARA, radare2. No desktop automounter.': 'キャプチャ、偵察、フォレンジック: Wireshark、nmap、Sleuth Kit、YARA、radare2。デスクトップのオートマウントなし。',
         'Steam, Lutris and Wine with gamescope, MangoHud and GameMode. Tear-free, per-output VRR.': 'Steam、Lutris、Wineにgamescope、MangoHud、GameModeを同梱。ティアリングなし、出力ごとのVRR。',
         'Ardour, Qtractor, Hydrogen and Carla on a low-latency stack: threadirqs, tuned, no file indexer.': '低レイテンシ構成のArdour、Qtractor、Hydrogen、Carla: threadirqs、tuned、ファイルインデクサーなし。',
-        'Ollama, llama.cpp, whisper.cpp and ramalama on the leanest session, so the desktop holds least VRAM.': '最小構成のセッションにOllama、llama.cpp、whisper.cpp、ramalama。デスクトップのVRAM占有を最小に。',
+        'llama.cpp model server with a browser chat and an OpenAI-compatible API, plus whisper.cpp and ramalama, on the leanest session so the desktop holds least VRAM.': 'ブラウザチャットとOpenAI互換APIを備えたllama.cppのモデルサーバーに、whisper.cppとramalamaも。最小構成のセッションで、デスクトップのVRAM占有を最小に。',
         'Asterisk with the FreePBX web UI, MariaDB and PHP 8.2. Headless appliance — no desktop at all.': 'AsteriskとFreePBXのWeb UI、MariaDB、PHP 8.2。デスクトップを一切持たないヘッドレスアプライアンス。',
         'bind, chrony, Caddy and Kiwix: names, time, trust, packages and content for a LAN with no working WAN.': 'bind、chrony、Caddy、Kiwix: 外部回線の無いLANに、名前・時刻・信頼・パッケージ・コンテンツを供給。',
         // Accessibility labels
@@ -434,7 +434,7 @@ const I18N = {
         'Capture, recon and forensics: Wireshark, nmap, Sleuth Kit, YARA, radare2. No desktop automounter.': 'Захват трафика, разведка и форензика: Wireshark, nmap, Sleuth Kit, YARA, radare2. Без автомонтирования на рабочем столе.',
         'Steam, Lutris and Wine with gamescope, MangoHud and GameMode. Tear-free, per-output VRR.': 'Steam, Lutris и Wine с gamescope, MangoHud и GameMode. Без разрывов кадра, VRR на каждый выход.',
         'Ardour, Qtractor, Hydrogen and Carla on a low-latency stack: threadirqs, tuned, no file indexer.': 'Ardour, Qtractor, Hydrogen и Carla на стеке с низкой задержкой: threadirqs, tuned, без индексатора файлов.',
-        'Ollama, llama.cpp, whisper.cpp and ramalama on the leanest session, so the desktop holds least VRAM.': 'Ollama, llama.cpp, whisper.cpp и ramalama в самой лёгкой сессии, чтобы рабочий стол занимал минимум VRAM.',
+        'llama.cpp model server with a browser chat and an OpenAI-compatible API, plus whisper.cpp and ramalama, on the leanest session so the desktop holds least VRAM.': 'Сервер моделей llama.cpp с чатом в браузере и OpenAI-совместимым API, а также whisper.cpp и ramalama — в самой лёгкой сессии, чтобы рабочий стол занимал минимум VRAM.',
         'Asterisk with the FreePBX web UI, MariaDB and PHP 8.2. Headless appliance — no desktop at all.': 'Asterisk с веб-интерфейсом FreePBX, MariaDB и PHP 8.2. Сервер без рабочего стола — графики нет вовсе.',
         'bind, chrony, Caddy and Kiwix: names, time, trust, packages and content for a LAN with no working WAN.': 'bind, chrony, Caddy и Kiwix: имена, время, доверие, пакеты и контент для сети без выхода в интернет.',
         // Accessibility labels
