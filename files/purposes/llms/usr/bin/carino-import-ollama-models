@@ -1,0 +1,57 @@
+#!/usr/bin/bash
+# carino-import-ollama-models — gives every model Ollama downloaded a readable name in /srv/models, where
+# llama-server (llama.cpp) serves it: qwen3:30b-a3b -> qwen3-30b-a3b.gguf. A model with an image add-on
+# (Ollama's projector layer) becomes a folder qwen2.5vl-7b/ holding the model and its mmproj-*.gguf, which
+# llama-server loads together.
+#
+#   sudo carino-import-ollama-models                     Ollama's service store (/var/lib/ollama/.ollama/models)
+#   sudo carino-import-ollama-models ~/.ollama/models    the store of an `ollama serve` run as yourself
+#
+# Each file is a reflink copy where the filesystem can (instant, no extra space), else a hard link (same
+# filesystem), else a full copy. Models already there are skipped, so it is safe to run again. llama-server
+# picks the new models up by itself (llama-server-models.path restarts it). Some models Ollama runs with its
+# own engine don't load in llama.cpp: llama-server's log says so (journalctl -u llama-server).
+# Afterwards Ollama's store can go: sudo rm -rf /var/lib/ollama/.ollama/models
+set -euo pipefail
+
+src=${1:-/var/lib/ollama/.ollama/models}
+dst=${MODELS_DIR:-/var/srv/models}
+[[ $EUID -eq 0 ]] || { echo "Run it with sudo." >&2; exit 1; }
+[[ -d $src/manifests ]] || { echo "No Ollama models in $src: nothing to import."; exit 0; }
+[[ -d $dst ]] || install -d -m 2775 -g wheel "$dst"
+
+put() {   # put <blob> <destination file>
+  cp --reflink=always "$1" "$2" 2>/dev/null || ln "$1" "$2" 2>/dev/null || cp "$1" "$2"
+  chmod 0644 "$2"
+}
+
+layer() {   # layer <manifest> <media type suffix>: the blob of that layer, if any
+  jq -r --arg t "$2" '.layers[] | select(.mediaType | endswith($t)) | .digest | sub(":"; "-")' "$1" | head -n 1
+}
+
+n=0
+while IFS= read -r -d '' manifest; do
+  rel=${manifest#"$src"/manifests/}           # registry.ollama.ai/library/qwen3/30b-a3b
+  name=${rel#*/}; name=${name#library/}       # qwen3/30b-a3b
+  model=${name%/*} tag=${name##*/}
+  [[ $tag == latest ]] && out=$model || out=$model-$tag
+  out=${out//\//-}
+  blob=$(layer "$manifest" .model)
+  if [[ -z $blob || ! -f $src/blobs/$blob ]]; then echo "!  $name: no model file, skipped"; continue; fi
+  proj=$(layer "$manifest" .projector)
+  if [[ -e $dst/$out.gguf || -e $dst/$out ]]; then echo "=  $out (already there)"; continue; fi
+  if [[ -n $proj && -f $src/blobs/$proj ]]; then
+    install -d -m 2775 -g wheel "$dst/$out"
+    put "$src/blobs/$blob" "$dst/$out/$out.gguf"
+    put "$src/blobs/$proj" "$dst/$out/mmproj-$out.gguf"
+    echo "+  $out/ (model and image add-on)"
+  else
+    put "$src/blobs/$blob" "$dst/$out.gguf"
+    echo "+  $out.gguf"
+  fi
+  n=$((n + 1))
+done < <(find "$src/manifests" -type f -print0 | sort -z)
+
+echo
+echo "$n model(s) imported. In $dst now:"
+ls -1sh "$dst"

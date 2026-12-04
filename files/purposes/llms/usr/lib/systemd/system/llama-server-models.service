@@ -1,0 +1,11 @@
+[Unit]
+Description=Restart llama-server so its model list matches /srv/models
+ConditionPathIsDirectory=/var/srv/models
+
+[Service]
+Type=oneshot
+# Several files arriving together (a split model, an import) make one restart: changes while this waits are
+# picked up by the restart. A restart unloads the model in use; the next request loads it again.
+ExecStartPre=/usr/bin/sleep 10
+# --no-block: queue it, without waiting for llama-server to be up again (or for its first image download)
+ExecStart=/usr/bin/systemctl --no-block try-restart llama-server.service

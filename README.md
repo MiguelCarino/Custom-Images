@@ -31,6 +31,18 @@ inherit no desktop stack whatsoever.
 The catalog is derived by scanning `config/purposes/*.conf` — there is no separate
 catalog file to fall out of sync.
 
+`carino-llms` runs **llama.cpp's `llama-server`** as its model server: router mode over
+`/srv/models` (one GGUF file per model, or a folder per model), one model in memory at a
+time, loaded when a request names it and unloaded after 10 idle minutes. It answers on
+`http://127.0.0.1:8080`, with Llama Chat in the browser and the OpenAI-compatible API at
+`/v1` (`/v1/chat/completions`, `/v1/models`); the model list follows the folder by itself.
+It is upstream's Vulkan container (`ghcr.io/ggml-org/llama.cpp:server-vulkan`, a Quadlet:
+`llama-server.service`), downloaded on the first start and kept current by
+`podman-auto-update.timer`, because Fedora 45's `llama-cpp` package can't be installed
+beside `whisper-cpp` (both ship `libggml`). Ollama is installed as an extra but not
+enabled; `sudo carino-import-ollama-models` brings its models into `/srv/models`. It
+has not been built or booted with llama.cpp yet.
+
 `carino-meeting` is a **video-call and remote-support station**: it boots straight into
 Zoom and RustDesk, with no desktop or launcher on screen: Start is a room panel with
 one gold button to join a meeting. Both apps are

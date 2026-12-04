@@ -1,0 +1,56 @@
+# llama-server.container: the model server of carino-llms (Quadlet; systemd runs it as llama-server.service).
+#
+# llama.cpp's llama-server in router mode over /srv/models (= /var/srv/models): every model in the folder is
+# listed, the one a request names is loaded, one at a time, and unloaded after 10 idle minutes.
+#   Chat in the browser  http://127.0.0.1:8080/          (Llama Chat, built into llama-server)
+#   OpenAI-compatible    http://127.0.0.1:8080/v1        (/v1/chat/completions, /v1/models)
+#   Router               GET /models (status, input_modalities), POST /models/load|unload {"model":"<id>"}
+#   Health               GET /health
+#
+# Upstream's container, not Fedora's llama-cpp package: Fedora 45's llama-cpp and whisper-cpp both ship
+# /usr/lib64/libggml*.so.0 (different versions), so they can't be installed together, and its only GPU
+# backend is ROCm (HIP). The Vulkan build runs on AMD, Intel and NVK through Mesa, and it is pulled on the first
+# start and kept current by podman-auto-update.timer, like the Flatpaks: llama.cpp ships several builds a day.
+#
+# Change it with a drop-in, not here (/usr is the image's):
+#   /etc/containers/systemd/llama-server.container.d/10-local.conf, then sudo systemctl daemon-reload &&
+#   sudo systemctl restart llama-server. Exec= in a drop-in replaces the whole line below. Examples:
+#     iGPU sharing system RAM:   append -ngl all (its "free" memory reads low, so don't let it guess)
+#     on the LAN:                PublishPort=8080:8080, plus --api-key-file and a firewall rule
+#     NVIDIA's own driver:       Image=ghcr.io/ggml-org/llama.cpp:server-cuda and AddDevice=nvidia.com/gpu=all
+#                                (CDI, nvidia-container-toolkit)
+
+[Unit]
+Description=llama.cpp model server (llama-server, OpenAI-compatible API on 127.0.0.1:8080)
+Documentation=https://github.com/ggml-org/llama.cpp/tree/master/tools/server
+# Quadlet adds network-online.target (the first start downloads the image) and RequiresMountsFor= the volume.
+
+[Container]
+ContainerName=llama-server
+Image=ghcr.io/ggml-org/llama.cpp:server-vulkan
+# This computer only: llama-server has no login. Other programs here use http://127.0.0.1:8080/v1.
+PublishPort=127.0.0.1:8080:8080
+AddDevice=/dev/dri
+# Read-only; :z labels it for containers (shared), again on every start, so files moved in get readable too.
+Volume=/var/srv/models:/models:ro,z
+# --models-max 1            one model in memory at a time (a second request for another swaps them)
+# --sleep-idle-seconds 600  unload it after 10 idle minutes, so the GPU's memory is free again
+# --cors-origins localhost  web pages can't call it from the browser, only its own Llama Chat (other programs
+#                           are not browsers and are not affected)
+# No -ngl or -c: llama.cpp's --fit (on by default) puts as many layers on the GPU, and as much context, as its
+# memory holds, whatever the GPU.
+Exec=--models-dir /models --models-max 1 --sleep-idle-seconds 600 --cors-origins localhost
+HealthCmd=curl -fsS -o /dev/null http://127.0.0.1:8080/health
+HealthInterval=2m
+HealthStartPeriod=1m
+HealthOnFailure=kill
+AutoUpdate=registry
+
+[Service]
+# The first start downloads the image (about 900 MB)
+TimeoutStartSec=15min
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

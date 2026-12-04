@@ -148,7 +148,7 @@ ships no equivalent archiver, calculator or scanning front end. Recorded in
 | **Gaming** | Controller udev, GameMode governor hooks, `split_lock_detect=off`, vm.max_map_count | manifest ready |
 | **Music** | Realtime limits, rtkit, `threadirqs`, low-latency PipeWire quantum, USB-audio udev | manifest ready |
 | **Security & Forensics** | `setcap` dumpcap, forensic write-block udev, automount disable | manifest ready |
-| **LLMs** | Ollama service + model storage, GPU device groups, ROCm/CUDA, VRAM tuning | manifest ready |
+| **LLMs** | llama.cpp model server (llama-server, router mode over `/srv/models`, Vulkan) + model storage, GPU device access, VRAM tuning; Ollama installed as an extra, off | manifest ready; the llama.cpp server is **not built or booted yet** |
 | **PBX** *(rev 5)* | Which PHP serves the UI, who owns the web root, who supervises Asterisk, where `fwconsole` may live on a read-only `/usr` | ✅ built and verified; **first-boot install untested** (§4.2) |
 | **Offline** *(rev 6)* | Who owns port 53 and `/etc/resolv.conf` once `systemd-resolved` is masked, where a site CA root lands in the trust store, how `dnf` points at a LAN mirror without deadlocking the box, how chrony keeps serving time with nothing upstream | manifest verified against F44 and against the built headless layer; **nothing booted** (§4.3) |
 
