@@ -937,6 +937,69 @@ class HomeVoice(unittest.TestCase):
             self.assertIn(action, rows)
 
 
+class AskHelp(unittest.TestCase):
+    """Carino Home's Help button and "ayuda": carino-support ask-help (as root), its exit code read as what to say;
+    the Licence and support page when Carino can't be told (an older carino-support without the command too)."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.args = os.path.join(self.tmp, "args")
+        fake_bin(self.tmp, "sudo", '[ "$1" = -n ] && shift; exec "$@"')
+        self.path = os.environ["PATH"]
+        os.environ["PATH"] = self.tmp + ":" + self.path
+
+    def tearDown(self):
+        os.environ["PATH"] = self.path
+        shutil.rmtree(self.tmp)
+
+    def support(self, code, out="Carino got the request for help (at 10:00)"):
+        fake_bin(self.tmp, "carino-support", f'printf "%s\\n" "$@" > {self.args}; echo "{out}"; exit {code}')
+
+    def test_exit_codes(self):
+        for code, want in ((0, "sent"), (4, "again"), (1, "failed"), (2, "failed")):
+            self.support(code)
+            self.assertEqual(M.ask_help()[0], want, code)
+        with open(self.args) as f:
+            self.assertEqual(f.read().split("\n")[:1], ["ask-help"])
+
+    def test_note_is_passed(self):
+        self.support(0)
+        outcome, out = M.ask_help("Por voz: «ayuda»")
+        self.assertEqual(outcome, "sent")
+        self.assertIn("Carino got", out)
+        with open(self.args) as f:
+            self.assertEqual(f.read().split("\n")[:3], ["ask-help", "--note", "Por voz: «ayuda»"])
+
+    def test_messages_in_spanish(self):
+        with open(os.path.join(I18N, "es.json"), encoding="utf-8") as f:
+            es = json.load(f)
+        self.assertEqual(es["Carino has been told. Someone will be in touch with you soon."],
+                         "Le avisé a Carino. Pronto se comunicarán contigo.")
+
+    def test_voice_says_how_it_went(self):
+        V = load_voice()
+        pages, said, shown = [], [], []
+        v = V.Voice.__new__(V.Voice)
+        v.tiles = []
+        v.panel = type("P", (), {"show": lambda _s, *a, **k: shown.append(a[0])})()
+        v.mouth = type("Mo", (), {"say": lambda _s, t: said.append(t)})()
+        saved = V.menu
+        V.menu = pages.append
+        try:
+            for outcome, words, page in (("sent", "Le avisé a Carino.", []), ("again", "Carino ya sabe", []),
+                                         ("failed", "No pude avisarle a Carino.", ["page licence"])):
+                pages.clear()
+                notes = []
+                v.m = type("Me", (), {"ask_help": staticmethod(lambda n, o=outcome: notes.append(n) or (o, ""))})()
+                v.act("help", "", "necesito ayuda")
+                self.assertTrue(said[-1].startswith(words), said[-1])
+                self.assertEqual(pages, page)
+                self.assertEqual(notes, ["Por voz: «necesito ayuda»"])
+            self.assertEqual(shown[0], "Avisando a Carino…")
+        finally:
+            V.menu = saved
+
+
 class Theme(unittest.TestCase):
     def test_openbox_uses_carino(self):
         ns = {"o": "http://openbox.org/3.4/rc"}

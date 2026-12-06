@@ -13,7 +13,8 @@ next one. Otherwise nothing is done: "I didn't understand" is better than the wr
 run: it only picks from the list below. Suspend and turn off are asked first ("¿Apago la tele?") and need a yes.
 
 The commands: volume up, volume down, mute, pause, play, next, home (Start), a tile by its name, search for videos
-about something, the time, help (Settings > Licence and support), suspend, turn off.
+about something, the time, help (Carino is told at once: carino-support ask-help; when it can't be, Settings >
+Licence and support), suspend, turn off.
 
     carino-voice                 the service (carino-voice.service, the kiosk session's user)
     carino-voice --once FILE     decide on a recording (16 kHz mono WAV) and print it; does nothing (tests)
@@ -340,7 +341,9 @@ def say_time(now=None):
 
 SAY = {"volume_up": "Más fuerte.", "volume_down": "Más bajito.", "mute": "Quito el sonido.", "pause": "",
        "play": "", "next": "El siguiente.", "home": "Aquí está el inicio.",
-       "help": "Te muestro cómo pedir ayuda a Carino.",
+       "help": "Le avisé a Carino. Pronto se comunicarán contigo.",
+       "help_again": "Carino ya sabe que necesitas ayuda. Pronto se comunicarán contigo.",
+       "help_failed": "No pude avisarle a Carino. Te muestro cómo pedir ayuda.",
        "none": "No te entendí. Puedes decir súbele, bájale, pausa, o el nombre de un video.",
        "nothing": "No te oí. Vuelve a intentarlo."}
 SHOWN = {"volume_up": "Más fuerte", "volume_down": "Más bajito", "mute": "Sin sonido", "pause": "Pausa",
@@ -493,6 +496,9 @@ class Voice:
                 self.panel.show("No hago nada", "", hide_after=3)
                 self.mouth.say("Está bien, no hago nada.")
             return
+        if action == "help":
+            self.ask_help(heard, shown)
+            return
         if action == "time":
             text = say_time()
             self.panel.show(text, shown, hide_after=5)
@@ -516,9 +522,20 @@ class Voice:
             media("next", "shift+n")
         elif action == "home":
             menu("start")
-        elif action == "help":
-            menu("page licence")
         self.mouth.say(SAY.get(action, ""))
+
+    def ask_help(self, heard, shown):
+        """ "Ayuda": Carino is told at once (the menu's ask_help: carino-support ask-help), and the person hears
+        whether it was; when it couldn't be, the Licence and support page shows how to reach Carino."""
+        self.panel.show("Avisando a Carino…", shown)
+        outcome, out = self.m.ask_help(f"Por voz: «{heard}»" if heard else "")
+        print(f"carino-voice: ask-help {outcome}: {out}", flush=True)
+        key = {"sent": "help", "again": "help_again"}.get(outcome, "help_failed")
+        self.panel.show({"help": "Le avisé a Carino", "help_again": "Carino ya sabe",
+                         "help_failed": "No pude avisarle a Carino"}[key], shown, hide_after=6)
+        if key == "help_failed":
+            menu("page licence")
+        self.mouth.say(SAY[key])
 
 
 def service():

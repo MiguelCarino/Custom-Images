@@ -55,8 +55,12 @@ builds and lints but has not been installed on hardware yet — see `SCOPE.md` �
 `carino-home` is **a TV for an older person**: Start fills the screen with a large clock and
 big tiles the family chose (`/etc/carino-home/tiles.conf` on the device, edited remotely by
 the family or Carino), each opening a YouTube channel, playlist or search in FreeTube (no
-Google account, no ads). Under them only "Ayuda" (Carino connects) and "Apagar"; Settings is a
-small gear for technicians. **Voice:** press "Hablar" (or the remote's talk key) and say
+Google account, no ads). Under them only "Ayuda" and "Apagar"; Settings is a small gear for
+technicians. **"Ayuda"** (the button, or saying "ayuda") tells Carino at once: `carino-support
+ask-help` sends a request for help to Carino's console, which emails Carino's staff and, when the
+client has one, a family contact; the TV says and shows "Le avisé a Carino" (or that Carino
+already knows, when asked again within 10 minutes). When Carino can't be told (no licence, no
+network), it opens Licence and support instead, where Carino connects from. **Voice:** press "Hablar" (or the remote's talk key) and say
 "súbele", "pausa", "ponme las noticias", "busca videos de mariachi", "¿qué hora es?"…: whisper.cpp
 writes it down, exact phrases and then a small embedding model (IBM Granite 107M) decide which
 command it is, and Piper answers in Mexican Spanish; when unsure it does nothing, and it asks
