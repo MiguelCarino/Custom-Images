@@ -1,0 +1,15 @@
+# Carino Home's voice commands (/usr/libexec/carino-voice): the talk key or Start's Speak button signals it.
+# It runs as the kiosk session's user, in its X display (carino-kiosk-session imports DISPLAY first).
+[Unit]
+Description=Carino voice: press to talk to the TV
+PartOf=carino-kiosk-session.target
+After=carino-kiosk-session.target carino-voice-embed.service
+Wants=carino-voice-embed.service
+
+[Service]
+ExecStart=/usr/libexec/carino-voice
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=carino-kiosk-session.target

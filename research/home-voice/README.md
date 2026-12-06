@@ -45,6 +45,24 @@ for searches (most of its remaining misses) and a spoken question before suspend
 Caveat: the threshold and margin were chosen on these same 50 sentences, so they are optimistic. The next round
 needs new sentences, and real voices.
 
+## Round 2 (2026-12-06): open licences, the rules fixed, and speech
+
+- **EmbeddingGemma's licence is Google's Gemma Terms of Use, not open source.** Open-licensed models in the same
+  test (`embed_test.py`, `e5` with its `query: ` prefix): IBM Granite embedding 107M multilingual (Apache-2.0)
+  matched it, 278M and paraphrase-multilingual-MiniLM (Apache-2.0) did slightly worse, multilingual-e5-small (MIT)
+  much worse.
+- **A bug in the rules:** a filler at the end ("más fuerte por favor") never matched, so those went to the model.
+  Fixed, plus "espérate" for pause and a rule for searches ("busca …", "ponme canciones de …"): the rules now
+  catch 30 of the 50, all right. Then Granite 107M: **46/50, none done that nobody asked, 5 ms**; EmbeddingGemma
+  the same. **Choice: Granite 107M** (121 MB).
+- **Speech** (`e2e_test.py`): Piper's es_MX "claude" voice (Apache-2.0; "ald" needs Piper 1.5, Fedora has 1.4.2)
+  says each sentence, whisper.cpp writes it down (told the command words: its initial prompt), and the text, cleaned
+  of capitals and punctuation, goes through the rules and Granite. Whisper base (q8_0): 31/50, 3 unasked, about
+  1 s; small (q5_1): 36/50, 2 unasked, about 4 s. Most misses are the synthetic voice ("pone" for "ponme", single
+  words slurred), so real voices decide between base and small. **Shipped: base** (`voice.conf` says how to change).
+- The program itself (`files/purposes/home/usr/libexec/carino-voice --once`, Fedora's packages, `tests/home/voice.sh`):
+  32/50, 1 unasked.
+
 ## Next: real voices (the Whisper half)
 
 The sentences above are typed. What Whisper hears from an older voice, a TV playing in the room and a cheap mic

@@ -21,19 +21,27 @@ def norm(text):
 
 # Exact phrases: (pattern on the normalized text, action). Strict on purpose: a sentence they don't fully match goes
 # to the model, so "apagale a la luz de la cocina" never turns the TV off by a rule.
-FILL = r"(?:(?:oye|ay|ya|porfa|por favor|tantito|un poquito|un poco|ahorita)\s*)*"
+# Fillers around a command: "oye súbele tantito", "más fuerte por favor" (each takes its own space, so one at the
+# end matches too; 2026-12-06: they didn't, and "más fuerte por favor" went to the model, which got it backwards).
+_F = r"(?:oye|ay|ya|porfa|por favor|tantito|un poquito|un poco|ahorita|mijo|mija)"
+
+
+def _cmd(core):
+    return rf"(?:{_F}\s+)*(?:{core})(?:\s+{_F})*"
+
+
 RULES = [
-    (rf"{FILL}(?:subele|sube el volumen|subele al volumen|mas fuerte|mas volumen){FILL}", "volume_up"),
-    (rf"{FILL}(?:bajale|baja el volumen|bajale al volumen|mas bajito|menos volumen){FILL}", "volume_down"),
-    (rf"{FILL}(?:silencio|quitale el sonido|sin sonido|mute){FILL}", "mute"),
-    (rf"{FILL}(?:pausa|pausalo|para el video|detenlo){FILL}", "pause"),
-    (rf"{FILL}(?:siguele|continua|play|ponle play|reanuda){FILL}", "play"),
-    (rf"{FILL}(?:el que sigue|siguiente|el siguiente|pasale al siguiente|otro video){FILL}", "next"),
-    (rf"{FILL}(?:inicio|al inicio|regresa al inicio|menu|al menu){FILL}", "home"),
-    (rf"{FILL}(?:que hora es|que horas son){FILL}", "time"),
-    (rf"{FILL}(?:ayuda|necesito ayuda|ayudame){FILL}", "help"),
-    (rf"{FILL}(?:apaga la tele|apaga la television|apagalo|apaga todo){FILL}", "shutdown"),
-    (rf"{FILL}(?:ponlo a dormir|suspendelo|suspende){FILL}", "suspend"),
+    (_cmd("subele|sube el volumen|subele al volumen|mas fuerte|mas volumen"), "volume_up"),
+    (_cmd("bajale|baja el volumen|bajale al volumen|mas bajito|menos volumen"), "volume_down"),
+    (_cmd("silencio|quitale el sonido|sin sonido|mute"), "mute"),
+    (_cmd("pausa|pausalo|para el video|detenlo|esperate|espera|esperame"), "pause"),
+    (_cmd("siguele|continua|play|ponle play|reanuda"), "play"),
+    (_cmd("el que sigue|siguiente|el siguiente|pasale al siguiente|otro video"), "next"),
+    (_cmd("inicio|al inicio|regresa al inicio|menu|al menu"), "home"),
+    (_cmd("que hora es|que horas son"), "time"),
+    (_cmd("ayuda|necesito ayuda|ayudame"), "help"),
+    (_cmd("apaga la tele|apaga la television|apagalo|apaga todo"), "shutdown"),
+    (_cmd("ponlo a dormir|suspendelo|suspende"), "suspend"),
 ]
 
 
@@ -42,6 +50,12 @@ def by_rule(text):
     for pat, action in RULES:
         if re.fullmatch(pat, n):
             return action, ""
+    m = re.fullmatch(r"(?:busca|buscame|ponme|pon|quiero ver)\s+(?:unos\s+|un\s+|algo\s+)?"
+                     r"(?:videos?|canciones|musica|peliculas|algo)\s+(?:de|sobre)\s+(.+)|(?:busca|buscame)\s+(.+)", n)
+    if m:   # "busca videos de mariachi", "ponme canciones de javier solis", "busca como hacer tamales"
+        topic = (m.group(1) or m.group(2)).strip()
+        tile = next((t for t in TILES if topic == t or topic == t.rstrip("s")), None)
+        return ("play_tile", tile) if tile else ("search", topic)
     for tile in TILES:   # "ponme las noticias", "pon a pedro infante"
         if re.fullmatch(rf"(?:ponme|pon|quiero ver|ver)\s+(?:(?:a|la|las|el|los|mi|mis)\s+)?{tile}", n):
             return "play_tile", tile

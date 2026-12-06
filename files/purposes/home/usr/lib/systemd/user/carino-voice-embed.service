@@ -1,0 +1,15 @@
+# Carino Home's voice: the small embedding model that tells which command a sentence means
+# (IBM Granite 107M multilingual, research/home-voice), for carino-voice.service only, on 127.0.0.1.
+[Unit]
+Description=Carino voice: which command a sentence means (llama-server, embeddings)
+PartOf=carino-kiosk-session.target
+After=carino-kiosk-session.target
+
+[Service]
+ExecStart=/usr/bin/llama-server --model /usr/share/carino-home/models/granite-embedding-107m-multilingual-Q8_0.gguf --embeddings --host 127.0.0.1 --port 8093 --threads 2 --ctx-size 512
+Restart=on-failure
+RestartSec=5
+Nice=5
+
+[Install]
+WantedBy=carino-kiosk-session.target

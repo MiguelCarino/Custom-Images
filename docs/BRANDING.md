@@ -37,7 +37,11 @@
   and the clock (smaller), and shows the family's tiles three to a row instead of the main button: each a
   dark panel with a gold bottom edge, a gold play mark and its name in 34px type, filling with gold under
   the pointer or the remote's focus. Below them only Help and Turn off; Settings becomes a small gear by
-  the state icons. Start shows itself at login (`SHOW_AT_START=yes`).
+  the state icons. Start shows itself at login (`SHOW_AT_START=yes`). With voice (Carino Home), "Speak"
+  ("Hablar") comes first under the tiles, gold.
+- **Voice panel (Carino Home, `carino-voice`):** a band at the bottom of the screen, above everything, with
+  a gold top edge, the microphone in gold, what it is doing in 30px ("Te escucho…", "Pongo Noticias") and
+  what it heard in 22px under it; it closes by itself a few seconds after.
 - **Administrator's terminal (kiosk):** Settings › Logs › Show advanced settings › Open a terminal:
   an `xterm` in the menu's colours that starts on `su -l` as the administrator (the first-boot
   account in `wheel`), so nothing runs until their password is typed, and closing su closes it.

@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# carino-voice-key — "listen now" for Carino Home's voice (carino-voice): the talk key (openbox-rc.xml) and
+# Start's Speak button run it. It only signals the running service, so nothing starts on a key press.
+pidfile="${XDG_RUNTIME_DIR:-/tmp}/carino-voice.pid"
+pid=$(cat "$pidfile" 2>/dev/null)
+if [[ $pid =~ ^[0-9]+$ ]] && grep -qa carino-voice "/proc/$pid/cmdline" 2>/dev/null; then
+  exec kill -USR1 "$pid"
+fi
+exit 1
