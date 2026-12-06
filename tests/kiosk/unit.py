@@ -769,6 +769,25 @@ class StartScreen(unittest.TestCase):
                                               ("0x02600003", "xterm", "Carino terminal")])
         self.assertEqual(M.open_windows(""), [])
 
+    def test_home_tiles(self):
+        with tempfile.TemporaryDirectory() as d:
+            own, image = os.path.join(d, "own.conf"), os.path.join(d, "image.conf")
+            with open(image, "w") as f:
+                f.write("# comment | https://www.youtube.com/x\n"
+                        "Noticias | https://www.youtube.com/@noticias\n"
+                        "Misa|https://youtu.be/abc123\n"
+                        "Otro sitio | https://example.org/video\n"      # not YouTube: left out
+                        "sin enlace\n"
+                        " | https://www.youtube.com/@nameless\n")
+            self.assertEqual(M.home_tiles((own, image)), [("Noticias", "https://www.youtube.com/@noticias"),
+                                                          ("Misa", "https://youtu.be/abc123")])
+            with open(own, "w") as f:                                    # the device's own list wins
+                f.write("Recetas | https://m.youtube.com/results?search_query=recetas\n")
+            self.assertEqual([n for n, _l in M.home_tiles((own, image))], ["Recetas"])
+            self.assertEqual(M.home_tiles((os.path.join(d, "none"),)), [])
+        image_tiles = M.home_tiles(("/src/files/purposes/home/usr/share/carino-home/tiles.conf",))
+        self.assertEqual(len(image_tiles), 6)                            # the image's own six are all valid
+
     def test_device_name(self):
         host = M.GLib.get_host_name().split(".")[0]
         with tempfile.TemporaryDirectory() as d:

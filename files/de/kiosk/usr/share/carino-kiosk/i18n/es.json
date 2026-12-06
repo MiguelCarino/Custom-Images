@@ -349,5 +349,9 @@
  "Change the hostname": "Cambiar el nombre de host",
  "Use 64 characters at most.": "Usa 64 caracteres como máximo.",
  "This device is called by its hostname again.": "Este dispositivo vuelve a llamarse por su nombre de host.",
- "The hostname is now {}.": "El nombre de host ahora es {}."
+ "The hostname is now {}.": "El nombre de host ahora es {}.",
+ "Help": "Ayuda",
+ "Turn off": "Apagar",
+ "Living room": "Sala",
+ "No videos here yet. Carino or your family adds them.": "Todavía no hay videos aquí. Carino o tu familia los agregan."
 }

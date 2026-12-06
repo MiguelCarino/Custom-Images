@@ -27,6 +27,7 @@ inherit no desktop stack whatsoever.
 | `carino-pbx` | pbx | headless | an appliance administered over the network: the interfaces are the web UI and SSH, so a desktop would only add attack surface, RAM and packages to patch |
 | `carino-offline` | offline | headless | an appliance that has to answer on the LAN's own ports before anything else on the network is up: DNS, NTP and HTTP are its interfaces and SSH is its console, so a desktop would only add attack surface, RAM and packages to patch to the one box the network cannot lose |
 | `carino-meeting` | meeting | kiosk | a box with one job and no desktop to wander into: the session shows the listed apps and nothing else, and it is X11 so remote control works with nobody at the screen |
+| `carino-home` | home | kiosk | a TV with one job for someone who shouldn't have to learn a computer: the session shows big tiles and the videos they open, nothing else, and it is X11 so remote support works with nobody at the screen |
 
 The catalog is derived by scanning `config/purposes/*.conf` — there is no separate
 catalog file to fall out of sync.
@@ -50,6 +51,14 @@ installed from Flathub on first boot (so the first boot needs a network) and upd
 daily; administration is the console, SSH, or the menu's administrator terminal
 (Settings › Logs, advanced), with the account created at first boot. It
 builds and lints but has not been installed on hardware yet — see `SCOPE.md` §4.4.
+
+`carino-home` is **a TV for an older person**: Start fills the screen with a large clock and
+big tiles the family chose (`/etc/carino-home/tiles.conf` on the device, edited remotely by
+the family or Carino), each opening a YouTube channel, playlist or search in FreeTube (no
+Google account, no ads). Under them only "Ayuda" (Carino connects) and "Apagar"; Settings is a
+small gear for technicians. Push-to-talk voice for a fixed list of commands is the next step
+(`research/home-voice`). It builds and its menu is tested under Xvfb, but it has not been
+installed on a TV yet.
 
 `carino-pbx` is Asterisk with the **FreePBX 17** web UI, MariaDB, Apache and the PHP 8.2
 runtime FreePBX requires. The OS and that runtime update transactionally like every other

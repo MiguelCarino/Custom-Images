@@ -58,6 +58,10 @@ BROWSER = "org.gnome.Epiphany"
 WALLPAPERS = "/usr/share/backgrounds/carino/3840x2160"
 WALLPAPER_SET = "/usr/libexec/carino-wallpaper"
 RUSTDESK = "com.rustdesk.RustDesk"
+FREETUBE = "io.freetubeapp.FreeTube"   # Carino Home's tiles open in it (YouTube with no account and no ads)
+# Carino Home's tiles (menu.conf START=tiles): the device's own list, edited by the family or Carino, else the image's
+TILES_FILES = ("/etc/carino-home/tiles.conf", "/usr/share/carino-home/tiles.conf")
+YOUTUBE_RX = re.compile(r"^https://(?:(?:www|m|music)\.youtube\.com/|youtu\.be/)\S*$")
 TERMINAL = "xterm"   # the administrator's terminal (Logs, advanced): su asks for their password
 KEYMAPS = [("us", "English (US)"), ("latam", "Spanish (Latin America)"), ("es", "Spanish (Spain)"),
            ("gb", "English (UK)"), ("br", "Portuguese (Brazil)"), ("fr", "French"), ("de", "German"),
@@ -154,6 +158,15 @@ button.close image { color: #b9b19c; }
 .sticon image { color: #b9b19c; }
 .sticon.bad image { color: #f59e0b; }
 .roomhint { font-size: 13px; color: #c9c1aa; }
+/* Carino Home: the tiles fill the TV; the clock steps back to make room */
+.tilesmode .roomclock { font-size: 72px; }
+.tilesmode .roomdate { font-size: 20px; }
+.hometile { background: rgba(29, 25, 16, 0.92); border-bottom: 6px solid #eab308; padding: 22px 18px;
+            min-width: 300px; min-height: 150px; animation: carino-rise 380ms ease-out; }
+.hometile:hover, .hometile:focus { background: #eab308; }
+.hometile .tname { font-size: 34px; font-weight: 500; color: #f2eee3; }
+.hometile image { color: #eab308; }
+.hometile:hover .tname, .hometile:hover image, .hometile:focus .tname, .hometile:focus image { color: #14110a; }
 .openlbl { font-size: 13px; color: #c9c1aa; letter-spacing: 1px; }
 .chip.openapp { background: rgba(29, 25, 16, 0.85); border-bottom: 3px solid #eab308; }
 .roomdate, .roomnote { color: #e8e2d0; }
@@ -799,6 +812,26 @@ def call_windows(wmctrl_lx=None):
     return found
 
 
+def home_tiles(paths=None, limit=12):
+    """[(name, link)] of Carino Home's tiles: the first of paths that exists, one "name | link" per line. A line
+    whose link isn't YouTube's is left out (a tile opens FreeTube, nothing else)."""
+    for path in paths or TILES_FILES:
+        try:
+            with open(path, encoding="utf-8") as f:
+                lines = f.read().splitlines()
+        except OSError:
+            continue
+        tiles = []
+        for line in lines:
+            if line.lstrip().startswith("#") or "|" not in line:
+                continue
+            name, link = (x.strip() for x in line.split("|", 1))
+            if name and YOUTUBE_RX.match(link):
+                tiles.append((name, link))
+        return tiles[:limit]
+    return []
+
+
 def device_name(machine_info="/etc/machine-info"):
     """This device's name: its hostname, or the name given in Settings › About (the pretty hostname, any text)
     with the hostname in brackets after it."""
@@ -1247,9 +1280,18 @@ class Menu(Gtk.ApplicationWindow):
         close.set_tooltip_text(_("Close"))
         close.connect("clicked", lambda *_: self.hide())
         top.pack_end(close, False, False, 0)
+        self.gear = Gtk.Button(valign=Gtk.Align.CENTER)   # Settings in tile mode: small, for a technician
+        self.gear.get_style_context().add_class("sticon")
+        self.gear.add(themed_icon(["emblem-system-symbolic", "preferences-system-symbolic"], 22) or Gtk.Label(label="⚙"))
+        self.gear.set_tooltip_text(_("Settings"))
+        self.gear.connect("clicked", lambda *_: self.open_settings())
+        self.gear.get_child().show()   # the gear itself shows only in tile mode (no_show_all skips its contents)
+        self.gear.set_no_show_all(True)
+        top.pack_end(self.gear, False, False, 0)
         self.status_icons = Gtk.Box(spacing=2, valign=Gtk.Align.CENTER)
         top.pack_end(self.status_icons, False, False, 8)
         box.pack_start(top, False, False, 0)
+        self.start_box = box
         self.banner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_start=32, margin_end=32,
                               margin_top=8)
         box.pack_start(self.banner, False, False, 0)
@@ -1261,6 +1303,11 @@ class Menu(Gtk.ApplicationWindow):
         center.pack_start(date, False, False, 0)
         self.hero = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, halign=Gtk.Align.CENTER, margin_top=34)
         center.pack_start(self.hero, False, False, 0)
+        # Carino Home: the tiles, three to a row
+        self.tile_grid = Gtk.Grid(row_spacing=18, column_spacing=18, column_homogeneous=True, row_homogeneous=True,
+                                  halign=Gtk.Align.CENTER, margin_top=26)
+        self.tile_grid.set_no_show_all(True)
+        center.pack_start(self.tile_grid, False, False, 0)
         self.start_note = label("", "roomnote", xalign=0.5, wrap=True)
         self.start_note.set_justify(Gtk.Justification.CENTER)
         self.start_note.set_max_width_chars(60)
@@ -1304,11 +1351,54 @@ class Menu(Gtk.ApplicationWindow):
         b.connect("clicked", lambda *_: self.launch("flatpak", "run", app))
         return b
 
+    def tiles_mode(self):
+        return self.cfg.get("START") == "tiles"
+
+    def home_tile(self, name, link):
+        """One of Carino Home's tiles: its name in large type with a play mark; it opens the link in FreeTube."""
+        b = Gtk.Button()
+        b.get_style_context().add_class("hometile")
+        r = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, valign=Gtk.Align.CENTER)
+        img = themed_icon(["media-playback-start-symbolic"], 44)
+        if img:
+            r.pack_start(img, False, False, 0)
+        lab = label(name, "tname", xalign=0.5, wrap=True)
+        lab.set_justify(Gtk.Justification.CENTER)
+        lab.set_max_width_chars(14)
+        r.pack_start(lab, False, False, 0)
+        b.add(r)
+        b.connect("clicked", lambda *_: self.launch("flatpak", "run", FREETUBE, link))
+        return b
+
+    def refresh_tiles(self):
+        clear(self.tile_grid)
+        tiles = home_tiles()
+        for i, (name, link) in enumerate(tiles):
+            self.tile_grid.attach(self.home_tile(name, link), i % 3, i // 3, 1, 1)
+        if not tiles:
+            self.tile_grid.attach(label("No videos here yet. Carino or your family adds them.", "roomnote", xalign=0.5),
+                                  0, 0, 1, 1)
+        for child in self.tile_grid.get_children():   # show_all() skips a no_show_all widget and what it holds
+            child.show_all()
+        self.tile_grid.show()
+
     def refresh_start(self):
         lic = licence()
         self.start_kind.set_text(f"{_(self.cfg['KIND']).upper()} · {place_name(lic)}")
         clear(self.hero)
         clear(self.chips)
+        if self.tiles_mode():
+            # Carino Home: the tiles instead of the main app, only Help and Turn off below, Settings a gear
+            self.start_box.get_style_context().add_class("tilesmode")
+            self.gear.show()
+            self.refresh_tiles()
+            for text, icons, cb in (
+                    ("Help", ["help-browser-symbolic", "dialog-question-symbolic"], lambda: self.open_settings("licence")),
+                    ("Turn off", ["system-shutdown-symbolic"], self.power_menu)):
+                self.chips.pack_start(self.chip(text, icons, cb), False, False, 0)
+            self.chips.show_all()
+            self.after_start(lic)
+            return
         apps = [a for a in kiosk_apps() if a != RUSTDESK]   # RustDesk is behind Get help (Licence and support)
         if apps:
             self.hero.pack_start(self.join_button(apps[0]), False, False, 0)
@@ -1324,6 +1414,10 @@ class Menu(Gtk.ApplicationWindow):
             self.chips.pack_start(self.chip(text, icons, cb), False, False, 0)
         self.hero.show_all()
         self.chips.show_all()
+        self.after_start(lic)
+
+    def after_start(self, lic):
+        """What both kinds of Start show the same way: the licence's warning, the state, open apps, the wallpaper."""
         clear(self.banner)
         if lic.get("state") in ("expired", "revoked", "unknown"):
             w = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
@@ -1391,7 +1485,8 @@ class Menu(Gtk.ApplicationWindow):
             b.connect("clicked", lambda _b, p=page: self.open_settings(p))
             self.status_icons.pack_start(b, False, False, 0)
         self.status_icons.show_all()
-        self.start_note.set_text(" · ".join(problems) if problems else _("Ready for a meeting"))
+        ready = "" if self.tiles_mode() else _("Ready for a meeting")
+        self.start_note.set_text(" · ".join(problems) if problems else ready)
         ctx = self.start_note.get_style_context()
         (ctx.add_class if problems else ctx.remove_class)("bad")
 
@@ -2472,7 +2567,7 @@ class App(Gtk.Application):
         except (ImportError, ValueError):
             add_signal = GLib.unix_signal_add
         add_signal(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, lambda: self.win.toggle() or True)
-        if not self.background:
+        if not self.background or self.win.cfg.get("SHOW_AT_START") == "yes":
             self.win.toggle()
 
 
