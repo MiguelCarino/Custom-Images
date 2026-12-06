@@ -50,6 +50,7 @@ def steps(app):
     # Carino Home: Start in tile mode, with the image's tiles
     def tiles_mode():
         m.TILES_FILES = ("/src/files/purposes/home/usr/share/carino-home/tiles.conf",)
+        m.VOICE_KEY = "/src/files/purposes/home/usr/libexec/carino-voice-key"   # voice is in Home: Speak shows
         w.cfg.update(START="tiles", KIND="Living room")
         w.show_start()
 

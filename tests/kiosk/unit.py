@@ -870,6 +870,73 @@ class AdminTerminal(unittest.TestCase):
             self.assertTrue(f.messages and f.messages[0][1])
 
 
+def load_voice():
+    loader = importlib.machinery.SourceFileLoader("carino_voice", "/src/files/purposes/home/usr/libexec/carino-voice")
+    spec = importlib.util.spec_from_loader("carino_voice", loader)
+    v = importlib.util.module_from_spec(spec)
+    loader.exec_module(v)
+    return v
+
+
+class HomeVoice(unittest.TestCase):
+    """Carino Home's voice: deciding (no microphone, Whisper or model here: what was heard is given as text)."""
+    TILES = [("Noticias", "https://www.youtube.com/@n"), ("Misa", "https://youtu.be/m"), ("Recetas", "https://youtu.be/r")]
+
+    @classmethod
+    def setUpClass(cls):
+        cls.V = load_voice()
+
+    def decide(self, text, embedder=None):
+        return self.V.decide(text, self.TILES, embedder, 0.55, 0.03)[:2]
+
+    def test_rules(self):
+        for said, want in (("Súbele.", ("volume_up", "")), ("más fuerte por favor", ("volume_up", "")),
+                           ("¡Bájale!", ("volume_down", "")), ("espérate tantito", ("pause", "")),
+                           ("ponme las noticias", ("play_tile", "Noticias")), ("Pone la misa.", ("play_tile", "Misa")),
+                           ("busca la misa", ("play_tile", "Misa")),
+                           ("busca recetas de pollo", ("search", "recetas de pollo")),
+                           ("busca videos de mariachi", ("search", "mariachi")),
+                           ("qué hora es", ("time", "")), ("apaga la tele", ("shutdown", ""))):
+            self.assertEqual(self.decide(said), want, said)
+
+    def test_unsure_does_nothing(self):
+        # No embedding model (rules only): what the rules don't know is none, never a guess
+        self.assertEqual(self.decide("apágale a la luz de la cocina"), ("none", ""))
+        self.assertEqual(self.decide("gracias"), ("none", ""))
+        self.assertEqual(self.decide(""), ("nothing", ""))
+
+    def test_by_meaning(self):
+        class Fake:   # one axis per command: what's close to (1, 0, 0) is volume_up
+            examples = [("volume_up", [1.0, 0.0, 0.0]), ("pause", [0.0, 1.0, 0.0]), ("watch", [0.0, 0.0, 1.0])]
+
+            def ready(self):
+                return True
+
+            def embed(self, texts):
+                return [{"no oigo nada": [0.99, 0.141, 0.0], "a mitad": [0.7071, 0.7071, 0.0],
+                         "quiero ver la misa de hoy": [0.0, 0.2, 0.98]}[t] for t in texts]
+        self.assertEqual(self.decide("no oigo nada", Fake()), ("volume_up", ""))
+        self.assertEqual(self.decide("a mitad", Fake()), ("none", ""))          # too close to call: nothing
+        self.assertEqual(self.decide("quiero ver la misa de hoy", Fake()), ("play_tile", "Misa"))
+
+    def test_yes_and_time(self):
+        for yes in ("sí", "Sí, apágala.", "claro", "ándale"):
+            self.assertTrue(self.V.YES_RX.fullmatch(self.V.norm(yes)), yes)
+        for no in ("no", "todavía no", "espérate"):
+            self.assertFalse(self.V.YES_RX.fullmatch(self.V.norm(no)), no)
+        D = __import__("datetime").datetime
+        self.assertEqual(self.V.say_time(D(2026, 12, 6, 16, 20)), "Son las cuatro y 20 de la tarde.")
+        self.assertEqual(self.V.say_time(D(2026, 12, 6, 13, 0)), "Es la una en punto de la tarde.")
+        self.assertEqual(self.V.say_time(D(2026, 12, 6, 9, 30)), "Son las nueve y media de la mañana.")
+
+    def test_examples_cover_every_command(self):
+        with open("/src/files/purposes/home/usr/share/carino-home/voice-examples.tsv", encoding="utf-8") as f:
+            rows = [line.split("\t")[0] for line in f if line.strip() and not line.startswith("#")]
+        for action in ("volume_up", "volume_down", "mute", "pause", "play", "next", "home", "time", "help",
+                       "suspend", "shutdown", "watch", "none"):
+            self.assertIn(action, rows)
+
+
 class Theme(unittest.TestCase):
     def test_openbox_uses_carino(self):
         ns = {"o": "http://openbox.org/3.4/rc"}

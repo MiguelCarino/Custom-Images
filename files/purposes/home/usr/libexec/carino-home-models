@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# carino-home-models — build time only (config/purposes/home.conf POST_SCRIPT): puts Carino Home's voice models
+# into the image, so voice works with no internet and every device has the same ones.
+#
+# Each file comes from a fixed revision of its Hugging Face repo and is checked against its SHA-256: a build
+# either gets exactly these bytes or fails. Chosen in research/home-voice (2026-12-06):
+#   whisper.cpp base, q8_0 (MIT)                    speech to text, Spanish: about 1 s on 4 CPU cores
+#   IBM Granite embedding 107M multilingual (Apache-2.0)   which command a sentence means: 5 ms
+#   Piper es_MX "claude", high (Apache-2.0)          the spoken answers
+set -euo pipefail
+
+DEST=/usr/share/carino-home/models
+mkdir -p "$DEST"
+
+fetch() {   # repo revision path sha256
+  local url="https://huggingface.co/$1/resolve/$2/$3" out="$DEST/${3##*/}"
+  curl -sSfL --retry 3 -o "$out" "$url"
+  echo "$4  $out" | sha256sum -c --quiet - || { echo "carino-home-models: ${3##*/} doesn't match its checksum" >&2; exit 1; }
+  echo "carino-home-models: ${3##*/}"
+}
+
+fetch ggerganov/whisper.cpp 5359861c739e955e79d9a303bcbc70fb988958b1 ggml-base-q8_0.bin \
+  c577b9a86e7e048a0b7eada054f4dd79a56bbfa911fbdacf900ac5b567cbb7d9
+fetch bartowski/granite-embedding-107m-multilingual-GGUF 52fed1c818636b7cb8c4e4e3ae73189efeb78081 \
+  granite-embedding-107m-multilingual-Q8_0.gguf 15691dfe830257f569a1e3521977351d16eac18e48e414908dc98ed9b8455e07
+fetch rhasspy/piper-voices b9110752e0ab85cfcf6fc4606b9a08df4c5c1c25 es/es_MX/claude/high/es_MX-claude-high.onnx \
+  3ef40a71ea63852cd8ab7e6fa7d2ecdcfa67a0b47c9c48e3f10e02ee02083ea0
+fetch rhasspy/piper-voices b9110752e0ab85cfcf6fc4606b9a08df4c5c1c25 es/es_MX/claude/high/es_MX-claude-high.onnx.json \
+  1afc81f703c0e4cb3b4d7c0dca096b8b54a98806807f0170cf5eb5557723c12d
+chmod 0644 "$DEST"/*

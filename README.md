@@ -56,9 +56,13 @@ builds and lints but has not been installed on hardware yet — see `SCOPE.md` �
 big tiles the family chose (`/etc/carino-home/tiles.conf` on the device, edited remotely by
 the family or Carino), each opening a YouTube channel, playlist or search in FreeTube (no
 Google account, no ads). Under them only "Ayuda" (Carino connects) and "Apagar"; Settings is a
-small gear for technicians. Push-to-talk voice for a fixed list of commands is the next step
-(`research/home-voice`). It builds and its menu is tested under Xvfb, but it has not been
-installed on a TV yet.
+small gear for technicians. **Voice:** press "Hablar" (or the remote's talk key) and say
+"súbele", "pausa", "ponme las noticias", "busca videos de mariachi", "¿qué hora es?"…: whisper.cpp
+writes it down, exact phrases and then a small embedding model (IBM Granite 107M) decide which
+command it is, and Piper answers in Mexican Spanish; when unsure it does nothing, and it asks
+before suspending or turning off. Everything runs on the device, no internet (`carino-voice`;
+why each part is what it is: `research/home-voice`). It builds and is tested under Xvfb and on
+synthetic speech, but it has not been installed on a TV or heard older people's voices yet.
 
 `carino-pbx` is Asterisk with the **FreePBX 17** web UI, MariaDB, Apache and the PHP 8.2
 runtime FreePBX requires. The OS and that runtime update transactionally like every other

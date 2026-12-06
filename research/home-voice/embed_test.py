@@ -19,7 +19,15 @@ from run_test import load, right  # noqa: E402
 URL = "http://127.0.0.1:18081"
 
 
+def clean(text):
+    """What is compared: lower case, no punctuation (Whisper writes "¡Bájale!" and "Está muy fuerte."), accents kept."""
+    return " ".join(re.sub(r"[^\w ]", " ", text.lower()).split())
+
+
 def embed(texts, model):
+    texts = [clean(t) for t in texts]
+    if "e5" in model.lower():   # multilingual-e5 was trained with this prefix on what it compares
+        texts = ["query: " + t for t in texts]
     body = {"model": model, "input": texts}
     req = urllib.request.Request(URL + "/v1/embeddings", json.dumps(body).encode(), {"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=300) as r:

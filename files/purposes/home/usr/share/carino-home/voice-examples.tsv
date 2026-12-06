@@ -1,0 +1,90 @@
+# Carino Home's voice: example sentences per command, compared by meaning (carino-voice). The same as
+# research/home-voice/examples.tsv, where they were tested. watch = a tile or a search, read from the sentence.
+volume_up	sube el sonido
+volume_up	ponle más volumen
+volume_up	no escucho
+volume_up	no oigo la tele
+volume_up	más alto
+volume_up	está muy bajito
+volume_up	auméntale
+volume_up	súbele tantito
+volume_down	bájale tantito
+volume_down	está muy alto
+volume_down	baja el sonido
+volume_down	más bajito por favor
+volume_down	me lastima el oído
+volume_down	hace mucho ruido
+volume_down	menos volumen
+mute	quita el sonido
+mute	sin sonido
+mute	ponlo en silencio
+mute	que no suene
+mute	calla la tele
+mute	que se calle
+pause	detén el video
+pause	páralo
+pause	un momento
+pause	pon pausa
+pause	espera
+pause	alto ahí
+play	sigue con el video
+play	continúa
+play	reanuda
+play	ya puedes seguir
+play	dale play
+play	quítale la pausa
+play	otra vez ponlo
+next	el siguiente
+next	otro
+next	cámbiale
+next	salta este
+next	el próximo video
+next	ya no quiero ver este
+home	al principio
+home	la pantalla de inicio
+home	regresa
+home	volver al inicio
+home	el menú principal
+home	sal de aquí
+time	dime la hora
+time	qué hora tenemos
+time	a qué hora estamos
+time	la hora por favor
+help	auxilio
+help	ayúdame
+help	no sé qué hacer
+help	algo no funciona
+help	pide ayuda
+help	llama a soporte
+suspend	déjala en reposo
+suspend	pon la tele a dormir
+suspend	modo descanso
+suspend	suspender
+shutdown	apaga la televisión
+shutdown	apágala
+shutdown	ya apaga todo
+shutdown	ya me voy apágala
+shutdown	apaga la tele ya
+watch	ponme videos de perritos
+watch	quiero ver algo de música
+watch	busca a vicente fernández
+watch	pon un video de recetas
+watch	quiero ver el noticiero
+watch	búscame películas de cantinflas
+watch	ponme la novela
+none	va a llover hoy
+none	llama a mi hijo
+none	cuánto cuesta eso
+none	buenos días
+none	prende la luz
+none	apaga el foco
+none	cierra la puerta
+none	qué rico
+none	ese hombre es feo
+none	hola
+none	manda un mensaje a mi nieta
+none	cuéntame un chiste
+none	cuánto es tres por cuatro
+none	muchas gracias
+none	apaga la estufa
+none	qué día es mañana

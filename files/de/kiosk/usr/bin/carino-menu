@@ -58,7 +58,8 @@ BROWSER = "org.gnome.Epiphany"
 WALLPAPERS = "/usr/share/backgrounds/carino/3840x2160"
 WALLPAPER_SET = "/usr/libexec/carino-wallpaper"
 RUSTDESK = "com.rustdesk.RustDesk"
-FREETUBE = "io.freetubeapp.FreeTube"   # Carino Home's tiles open in it (YouTube with no account and no ads)
+FREETUBE = "io.freetubeapp.FreeTube"
+VOICE_KEY = "/usr/libexec/carino-voice-key"   # Carino Home's voice: "listen now" (Start's Speak button)   # Carino Home's tiles open in it (YouTube with no account and no ads)
 # Carino Home's tiles (menu.conf START=tiles): the device's own list, edited by the family or Carino, else the image's
 TILES_FILES = ("/etc/carino-home/tiles.conf", "/usr/share/carino-home/tiles.conf")
 YOUTUBE_RX = re.compile(r"^https://(?:(?:www|m|music)\.youtube\.com/|youtu\.be/)\S*$")
@@ -166,6 +167,9 @@ button.close image { color: #b9b19c; }
 .hometile:hover, .hometile:focus { background: #eab308; }
 .hometile .tname { font-size: 34px; font-weight: 500; color: #f2eee3; }
 .hometile image { color: #eab308; }
+.chip.speak { background: #eab308; }
+.chip.speak label, .chip.speak image { color: #14110a; }
+.chip.speak:hover { background: #facc15; }
 .hometile:hover .tname, .hometile:hover image, .hometile:focus .tname, .hometile:focus image { color: #14110a; }
 .openlbl { font-size: 13px; color: #c9c1aa; letter-spacing: 1px; }
 .chip.openapp { background: rgba(29, 25, 16, 0.85); border-bottom: 3px solid #eab308; }
@@ -1135,6 +1139,22 @@ class Menu(Gtk.ApplicationWindow):
         self.show_all()
         self.present()
 
+    def request(self, req):
+        """carino-menu --request: start, hide, or page NAME."""
+        what, _sp, arg = req.partition(" ")
+        if what == "hide":
+            self.hide()
+            return
+        if what == "page" and arg:
+            self.open_settings(arg)
+        elif what == "start":
+            self.show_start()
+        else:
+            return
+        self.refresh_net()
+        self.show_all()
+        self.present()
+
     def show_start(self):
         self.views.set_visible_child_name("start")
         self.place(True)
@@ -1392,10 +1412,15 @@ class Menu(Gtk.ApplicationWindow):
             self.start_box.get_style_context().add_class("tilesmode")
             self.gear.show()
             self.refresh_tiles()
-            for text, icons, cb in (
-                    ("Help", ["help-browser-symbolic", "dialog-question-symbolic"], lambda: self.open_settings("licence")),
-                    ("Turn off", ["system-shutdown-symbolic"], self.power_menu)):
-                self.chips.pack_start(self.chip(text, icons, cb), False, False, 0)
+            buttons = [("Help", ["help-browser-symbolic", "dialog-question-symbolic"], lambda: self.open_settings("licence")),
+                       ("Turn off", ["system-shutdown-symbolic"], self.power_menu)]
+            if os.access(VOICE_KEY, os.X_OK):   # voice is in this image: the first button, the gold one
+                buttons.insert(0, ("Speak", ["audio-input-microphone-symbolic"], lambda: spawn(VOICE_KEY)))
+            for text, icons, cb in buttons:
+                b = self.chip(text, icons, cb)
+                if text == "Speak":
+                    b.get_style_context().add_class("speak")
+                self.chips.pack_start(b, False, False, 0)
             self.chips.show_all()
             self.after_start(lic)
             return
@@ -2533,6 +2558,17 @@ def glance_main():
 
 # ------------------------------------------------------------------ one menu per session
 PIDFILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "carino-menu.pid")
+# What another program asks of the running menu (carino-menu --request): written here, then SIGUSR2.
+# start: show Start; hide; page NAME: that Settings page (licence, network, ...).
+REQFILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "carino-menu.request")
+
+
+def read_request():
+    try:
+        with open(REQFILE, encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
 
 
 def running_menu():
@@ -2567,6 +2603,7 @@ class App(Gtk.Application):
         except (ImportError, ValueError):
             add_signal = GLib.unix_signal_add
         add_signal(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, lambda: self.win.toggle() or True)
+        add_signal(GLib.PRIORITY_DEFAULT, signal.SIGUSR2, lambda: self.win.request(read_request()) or True)
         if not self.background or self.win.cfg.get("SHOW_AT_START") == "yes":
             self.win.toggle()
 
@@ -2574,6 +2611,15 @@ class App(Gtk.Application):
 if __name__ == "__main__":
     if "--glance" in sys.argv[1:]:
         sys.exit(glance_main())
+    if sys.argv[1:2] == ["--request"]:
+        req = " ".join(sys.argv[2:])
+        pid = running_menu()
+        if not pid or not re.fullmatch(r"start|hide|page [a-z]+", req):
+            sys.exit(1)
+        with open(REQFILE, "w", encoding="utf-8") as f:
+            f.write(req)
+        os.kill(pid, signal.SIGUSR2)
+        sys.exit(0)
     background = "--background" in sys.argv[1:]
     pid = running_menu()
     if pid:

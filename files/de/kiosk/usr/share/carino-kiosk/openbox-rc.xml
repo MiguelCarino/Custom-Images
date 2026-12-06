@@ -3,7 +3,8 @@
      Deliberately missing: a root menu, any other keybind that launches something,
      and the minimise button (there is no taskbar to restore a window from).
      Alt+Tab switches between the apps; the Windows key opens and closes the
-     Carino menu (/usr/bin/carino-menu), the one way to settings and power. -->
+     Carino menu (/usr/bin/carino-menu), the one way to settings and power; the talk
+     keys only signal Carino Home's voice, which runs already. -->
 <openbox_config xmlns="http://openbox.org/3.4/rc">
   <focus>
     <focusNew>yes</focusNew>
@@ -36,6 +37,17 @@
     </keybind>
     <keybind key="Super_R">
       <action name="Execute"><command>/usr/libexec/carino-menu-key</command></action>
+    </keybind>
+    <!-- Carino Home's voice: "listen now" (carino-voice-key). F12 on a keyboard; Search and the microphone key
+         are what remotes with a microphone send. Images without voice have no carino-voice-key: the key does nothing. -->
+    <keybind key="F12">
+      <action name="Execute"><command>/usr/libexec/carino-voice-key</command></action>
+    </keybind>
+    <keybind key="XF86Search">
+      <action name="Execute"><command>/usr/libexec/carino-voice-key</command></action>
+    </keybind>
+    <keybind key="XF86AudioMicMute">
+      <action name="Execute"><command>/usr/libexec/carino-voice-key</command></action>
     </keybind>
     <keybind key="A-Tab">
       <action name="NextWindow">
