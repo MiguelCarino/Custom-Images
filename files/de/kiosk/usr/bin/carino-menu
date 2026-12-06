@@ -428,6 +428,22 @@ def spawn(*cmd):
         pass
 
 
+ASK_HELP_LIMIT = 40   # seconds: carino-support waits up to 20 s for Carino's answer
+
+
+def ask_help(note=""):
+    """Asks Carino for help (`carino-support ask-help`, as root): (outcome, its output). outcome: "sent" (Carino got
+    it), "again" (Carino already had this TV's request from the last 10 minutes) or "failed" (no licence, no network,
+    or a carino-support from before ask-help): then the Licence and support page is the way to reach Carino.
+    Carino Home's Help button and its voice ("ayuda") both use it."""
+    cmd = ["sudo", "-n", "carino-support", "ask-help"] + (["--note", note[:300]] if note else [])
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=ASK_HELP_LIMIT, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return "failed", str(e)
+    return {0: "sent", 4: "again"}.get(r.returncode, "failed"), (r.stdout + "\n" + r.stderr).strip()
+
+
 def in_background(work, done):
     threading.Thread(target=lambda: GLib.idle_add(done, work()), daemon=True).start()
 
@@ -1412,7 +1428,7 @@ class Menu(Gtk.ApplicationWindow):
             self.start_box.get_style_context().add_class("tilesmode")
             self.gear.show()
             self.refresh_tiles()
-            buttons = [("Help", ["help-browser-symbolic", "dialog-question-symbolic"], lambda: self.open_settings("licence")),
+            buttons = [("Help", ["help-browser-symbolic", "dialog-question-symbolic"], self.help_pressed),
                        ("Turn off", ["system-shutdown-symbolic"], self.power_menu)]
             if os.access(VOICE_KEY, os.X_OK):   # voice is in this image: the first button, the gold one
                 buttons.insert(0, ("Speak", ["audio-input-microphone-symbolic"], lambda: spawn(VOICE_KEY)))
@@ -1440,6 +1456,25 @@ class Menu(Gtk.ApplicationWindow):
         self.hero.show_all()
         self.chips.show_all()
         self.after_start(lic)
+
+    def help_pressed(self):
+        """Carino Home's Help: Carino is told at once (ask_help); when it can't be, the Licence and support page."""
+        if getattr(self, "asking_help", False):
+            return
+        self.asking_help = True
+
+        def done(res):
+            self.asking_help = False
+            outcome, out = res
+            print(f"carino-menu: ask-help {outcome}: {out}", flush=True)
+            if outcome == "sent":
+                self.message("Carino has been told. Someone will be in touch with you soon.")
+            elif outcome == "again":
+                self.message("Carino already knows you need help. Someone will be in touch with you soon.")
+            else:
+                self.message("Carino couldn't be told from here right now. Here is how to reach Carino.", error=True)
+                self.open_settings("licence")
+        in_background(ask_help, done)
 
     def after_start(self, lic):
         """What both kinds of Start show the same way: the licence's warning, the state, open apps, the wallpaper."""
