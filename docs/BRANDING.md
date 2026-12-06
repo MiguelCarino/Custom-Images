@@ -33,6 +33,11 @@
   device's name is its hostname; Settings › About (advanced) gives it a name of any text (the pretty
   hostname), shown with the hostname in brackets: "Boardroom (meeting-room-1)". Replaced the tile style
   (Metro) on 2026-11-27.
+- **Carino Home's tiles (kiosk, `START=tiles` in `menu.conf`):** Start keeps the place, the state icons
+  and the clock (smaller), and shows the family's tiles three to a row instead of the main button: each a
+  dark panel with a gold bottom edge, a gold play mark and its name in 34px type, filling with gold under
+  the pointer or the remote's focus. Below them only Help and Turn off; Settings becomes a small gear by
+  the state icons. Start shows itself at login (`SHOW_AT_START=yes`).
 - **Administrator's terminal (kiosk):** Settings › Logs › Show advanced settings › Open a terminal:
   an `xterm` in the menu's colours that starts on `su -l` as the administrator (the first-boot
   account in `wheel`), so nothing runs until their password is typed, and closing su closes it.

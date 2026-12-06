@@ -47,10 +47,24 @@ def steps(app):
                 sw.set_active(True)
         yield f"{i + 2:02d}-{p}", show
 
+    # Carino Home: Start in tile mode, with the image's tiles
+    def tiles_mode():
+        m.TILES_FILES = ("/src/files/purposes/home/usr/share/carino-home/tiles.conf",)
+        w.cfg.update(START="tiles", KIND="Living room")
+        w.show_start()
+
+    def meeting_mode():
+        w.cfg.update(START="", KIND="Meeting room")
+        w.start_box.get_style_context().remove_class("tilesmode")
+        w.gear.hide()
+        m.clear(w.tile_grid)
+        w.tile_grid.hide()
+    yield "85-home-tiles", tiles_mode
+
     # An app open on screen: Start lists it under "Open now" (an xterm stands in, as the meeting app isn't here)
     def open_app():
         app.other = subprocess.Popen(["xterm", "-title", "Meeting notes", "-geometry", "60x10+40+40"])
-    yield "86-app-opened", open_app
+    yield "86-app-opened", lambda: (meeting_mode(), open_app())
     yield "87-start-open-apps", w.show_start
 
     # Licensed, in Carino mode, with a RustDesk ID: Start's status column and the Support page
