@@ -1,0 +1,53 @@
+# What a person says (as Whisper writes it down: lower case, no punctuation) → the action → its argument.
+# The tiles of this test (the family's choice on a real device): noticias, novelas, pedro infante, misa, recetas.
+# none = not on the list: the device says it can't do that and does nothing.
+súbele	volume_up
+súbele al volumen	volume_up
+oye súbele tantito que no oigo	volume_up
+no se oye nada	volume_up
+más fuerte por favor	volume_up
+bájale	volume_down
+está muy fuerte	volume_down
+bájale un poquito al sonido	volume_down
+ay qué escándalo bájale	volume_down
+cállate	mute
+quítale el sonido	mute
+silencio	mute
+pausa	pause
+para el video	pause
+espérate tantito	pause
+detenlo	pause
+síguele	play
+ponle play	play
+ya continúa	play
+dale otra vez	play
+el que sigue	next
+pásale al siguiente	next
+otro video	next
+este no me gusta ponme otro	next
+regresa al inicio	home
+vámonos al menú	home
+ponme las noticias	play_tile	noticias
+quiero ver mi novela	play_tile	novelas
+pon a pedro infante	play_tile	pedro infante
+ponme la misa	play_tile	misa
+quiero ver recetas de cocina	play_tile	recetas
+busca videos de mariachi	search	mariachi
+quiero ver algo de jardinería	search	jardinería
+ponme canciones de javier solís	search	javier solís
+busca cómo hacer tamales	search	cómo hacer tamales
+qué hora es	time
+qué horas son	time
+ayuda	help
+necesito ayuda	help
+llámale a mi hija	none
+apaga la tele	shutdown
+ya apágalo me voy a dormir	shutdown
+ponlo a dormir	suspend
+suspéndelo un rato	suspend
+cómo va a estar el clima mañana	none
+cuánto es dos más dos	none
+abre el correo	none
+gracias	none
+este señor no me cae bien	none
+apágale a la luz de la cocina	none
