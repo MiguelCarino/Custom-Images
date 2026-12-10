@@ -111,6 +111,17 @@ and Mexico City time. The image is the same; the language is the machine's, and 
 machine already installed changes with `sudo localectl set-locale LANG=es_MX.UTF-8` (every image carries
 Spanish and English).
 
+**A test VM on demand**, in the Beelink's Cockpit (vm.carino.systems › Virtual machines), from any branch,
+without publishing anything:
+
+```bash
+~/Git/git-tools/ci run Custom-Images vm.yml [branch] image=home lang=es-MX
+```
+
+The image runner builds the image and hands it to the Beelink (carino/beelink `services/testvm`), which makes its
+installer ISO, the same a real machine gets, and a VM `carino-test-home-es-MX` that installs from it (replacing
+the previous one of that name; at most 2 test VMs). Its first boot asks for the account.
+
 Already on a Fedora bootc/Atomic install? Adopt an image in place — no reinstall:
 
 ```bash
