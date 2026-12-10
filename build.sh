@@ -6,6 +6,7 @@
 #   ./build.sh generate [IMAGE|all]          # emit Containerfiles (chain-aware)
 #   ./build.sh build    [IMAGE|all] [--push] # generate + podman build in dependency order
 #   ./build.sh iso      IMAGE|all [--lang L] # bootc-image-builder → output/IMAGE/install.iso
+#   ./build.sh iso-config [--lang L]         # only the ISO's installer config → generated/iso-firstboot.toml
 #   ./build.sh blueprint [IMAGE|all]         # emit osbuild blueprint TOML (experimental)
 #   ./build.sh clean                         # rm -rf generated/
 #
@@ -47,6 +48,8 @@ Commands:
                                 into output/<image>/install.iso (needs sudo + built images);
                                 --lang es-MX installs Spanish (Mexico): language, Latin
                                 American keyboard, Mexico City time (ISO_LANG, config/build.conf)
+  iso-config [--lang L]         Write only the installer config an ISO gets (first-boot account,
+                                language) to generated/iso-firstboot.toml; prints its path
   blueprint [IMAGE|all]         Emit an osbuild blueprint TOML (experimental, default: all)
   clean                         Remove the generated/ directory
 
@@ -106,8 +109,8 @@ fi
 if (( PUSH )) && [[ "$COMMAND" != build ]]; then
   die "--push is only valid with the 'build' command"
 fi
-if (( LANG_GIVEN )) && [[ "$COMMAND" != iso ]]; then
-  die "--lang is only valid with the 'iso' command (the language is the installed machine's, not the image's)"
+if (( LANG_GIVEN )) && [[ "$COMMAND" != iso && "$COMMAND" != iso-config ]]; then
+  die "--lang is only valid with the 'iso' and 'iso-config' commands (the language is the installed machine's, not the image's)"
 fi
 
 # REGISTRY/TAG assignments above act as environment overrides here (§6).
@@ -252,6 +255,18 @@ iso_lang_kickstart() {
   esac
 }
 
+# write_firstboot_config — the installer config for FIRSTBOOT=interactive images, with no config/iso.toml:
+# 'firstboot --enable' and ISO_LANG's lines -> generated/iso-firstboot.toml, its path on stdout. Also what
+# the Beelink's test VMs install with (./build.sh iso-config, Custom-Images' vm.yml).
+write_firstboot_config() {
+  local gen_cfg="${GENERATED_DIR}/iso-firstboot.toml" lang_ks
+  lang_ks="$(iso_lang_kickstart)"
+  mkdir -p "${GENERATED_DIR}"
+  printf '[customizations.installer.kickstart]\ncontents = """\nfirstboot --enable\n%s"""\n' \
+    "${lang_ks:+${lang_ks}$'\n'}" > "$gen_cfg"
+  printf '%s\n' "$gen_cfg"
+}
+
 # _iso_one — $1 = purpose id -> installer ISO at output/<image>/install.iso (output/<image>-<lang>/ with
 # ISO_LANG, so a Spanish ISO never stands where the English one was expected).
 _iso_one() {
@@ -298,10 +313,8 @@ _iso_one() {
     # Anaconda disables initial-setup by default on kickstart installs, which
     # would silently undo the enablement baked into the image — the kickstart
     # must say firstboot --enable for the first-boot prompt to survive.
-    local gen_cfg="${GENERATED_DIR}/iso-firstboot.toml"
-    mkdir -p "${GENERATED_DIR}"
-    printf '[customizations.installer.kickstart]\ncontents = """\nfirstboot --enable\n%s"""\n' \
-      "${lang_ks:+${lang_ks}$'\n'}" > "$gen_cfg"
+    local gen_cfg
+    gen_cfg="$(write_firstboot_config)"
     cfg_mount=(-v "${gen_cfg}:/config.toml:ro")
     cfg_flag=(--config /config.toml)
     info "no config/iso.toml — injecting 'firstboot --enable'; first boot prompts for the initial user"
@@ -362,6 +375,13 @@ cmd_blueprint() {
   done
 }
 
+# iso-config [--lang L]: only the installer config an ISO gets (first-boot account, language), without building
+# one; its path on stdout. The Beelink's test VMs (vm.yml) make their ISO from it.
+cmd_iso_config() {
+  [[ -z "$TARGET" ]] || die "iso-config takes no image: the config is the same for every one"
+  write_firstboot_config
+}
+
 cmd_clean() {
   rm -rf "${GENERATED_DIR}"
   info "removed ${GENERATED_DIR#"${REPO_ROOT}"/}/"
@@ -376,8 +396,9 @@ case "$COMMAND" in
   generate)  cmd_generate ;;
   build)     cmd_build ;;
   iso)       cmd_iso ;;
+  iso-config) cmd_iso_config ;;
   blueprint) cmd_blueprint ;;
   clean)     cmd_clean ;;
   *)
-    die "unknown command '$COMMAND' (valid: list generate build iso blueprint clean)" ;;
+    die "unknown command '$COMMAND' (valid: list generate build iso iso-config blueprint clean)" ;;
 esac

@@ -1,0 +1,119 @@
+# vm.yml: a test VM of one image, on demand, in the Beelink's Cockpit (vm.carino.systems › Virtual machines).
+# It installs from the same installer ISO a real machine gets, in the language asked for, from the branch it runs
+# on; nothing is published: the machines' updates (registry.carino.systems) don't change.
+#
+#   ~/Git/git-tools/ci run Custom-Images vm.yml [branch] image=home [lang=es-MX]
+#
+# The image runner (user images) builds the image and leaves it, with its installer config, in
+# /var/lib/test-vms/queue; the Beelink's beelink-test-vm (root: carino/beelink services/testvm) makes the ISO and
+# the VM, named carino-test-<image>[-<lang>], replacing the previous one of that name. This job waits for it and
+# shows its log. The VM's first boot asks for the account, as on a real machine. At most 2 test VMs at once:
+# delete one in Cockpit (⋮ › Delete) to make room.
+name: vm
+on:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: 'The image (home, meeting, general, ...)'
+        required: true
+        default: home
+      lang:
+        description: 'The language it installs in: es-MX, or empty for the installer default (English)'
+        required: false
+        default: ''
+
+# The image runner builds one thing at a time, and shares its layers with images.yml
+concurrency:
+  group: images
+  cancel-in-progress: false
+
+env:
+  GIT_PAGER: cat
+  PAGER: cat
+
+jobs:
+  vm:
+    runs-on: bootc
+    timeout-minutes: 240
+    steps:
+      - name: Check out (git)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init -q .
+          git -c "http.extraHeader=Authorization: token $TOKEN" fetch -q --depth=1 \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git -c advice.detachedHead=false checkout -q FETCH_HEAD
+          git --no-pager log -1 --format='%h %s'
+
+      - name: Build the image (not published)
+        env:
+          FORGEJO_TOKEN: ${{ secrets.RELEASE_READ_TOKEN }}
+          IMAGE: ${{ github.event.inputs.image }}
+          VM_LANG: ${{ github.event.inputs.lang }}
+        run: |
+          set -euo pipefail
+          [ -d /var/lib/test-vms/queue ] && [ -w /var/lib/test-vms/queue ] \
+            || { echo "::error::this Beelink has no test VM service yet (carino/beelink services/testvm: rebuild it)"; exit 1; }
+          IMAGE=${IMAGE#carino-}
+          if [ ! -f "config/purposes/$IMAGE.conf" ]; then
+            all=""; for f in config/purposes/*.conf; do f=${f##*/}; all="$all ${f%.conf}"; done
+            echo "::error::no image '$IMAGE' (the images:$all)"; exit 1
+          fi
+          ./build.sh iso-config ${VM_LANG:+--lang "$VM_LANG"} >/dev/null    # an unknown language stops here
+          ./build.sh build "$IMAGE"
+
+      - name: Hand it to the Beelink
+        env:
+          IMAGE: ${{ github.event.inputs.image }}
+          VM_LANG: ${{ github.event.inputs.lang }}
+        run: |
+          set -euo pipefail
+          IMAGE=${IMAGE#carino-}
+          q=/var/lib/test-vms/queue
+          name="carino-test-$IMAGE${VM_LANG:+-$VM_LANG}"
+          # shellcheck source=/dev/null
+          ref=$(. config/build.conf && echo "$REGISTRY/carino-$IMAGE:$TAG")
+          cfg=$(./build.sh iso-config ${VM_LANG:+--lang "$VM_LANG"} 2>/dev/null)
+          rm -f "$q/$name".{req,toml,tar,tar.part}
+          podman tag "$ref" "localhost/$name:latest"
+          podman save --format oci-archive -o "$q/$name.tar.part" "localhost/$name:latest"
+          podman untag "localhost/$name:latest"
+          mv "$q/$name.tar.part" "$q/$name.tar"
+          cp "$cfg" "$q/$name.toml"
+          # The request last: beelink-test-vm starts when it appears
+          printf 'id=%s\nimage=%s\nlang=%s\nsource=%s@%s\n' "$GITHUB_RUN_ID" "$IMAGE" "$VM_LANG" \
+            "$GITHUB_REF_NAME" "$(git rev-parse --short HEAD)" > "$q/$name.req.part"
+          mv "$q/$name.req.part" "$q/$name.req"
+          echo "NAME=$name" >> "$GITHUB_ENV"
+          echo "queued $name"
+
+      - name: Wait for the VM
+        run: |
+          set -uo pipefail
+          s=/var/lib/test-vms/status/$NAME
+          field() { sed -n "s/^$1=//p" "$s" 2>/dev/null | head -n 1; }
+          # The ISO takes 5-20 minutes, after any request queued before this one
+          for _ in $(seq 1 1080); do
+            if [ "$(field id)" = "$GITHUB_RUN_ID" ]; then
+              case "$(field state)" in "done"|failed) break ;; esac
+            fi
+            sleep 10
+          done
+          [ -r "$s.log" ] && [ "$(field id)" = "$GITHUB_RUN_ID" ] && cat "$s.log"
+          state=$(field state) message=$(field message)
+          if [ "$(field id)" != "$GITHUB_RUN_ID" ]; then
+            echo "::error::the Beelink didn't take the request in 3 hours (sudo systemctl status beelink-test-vm.path beelink-test-vm.service)"
+            exit 1
+          fi
+          if [ "$state" = "done" ]; then
+            echo "$message"
+          else
+            echo "::error::$message"
+            exit 1
+          fi
+
+      - name: Tidy up
+        if: always()
+        run: podman image prune -f >/dev/null || true
