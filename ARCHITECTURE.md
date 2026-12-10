@@ -162,7 +162,7 @@ layer, derived. Files dir is `files/purposes/<PURPOSE>/`.
 ./build.sh list                          # catalog: image, DE, description, pin reason
 ./build.sh generate [IMAGE|all]          # emit Containerfiles (chain-aware)
 ./build.sh build    [IMAGE|all] [--push] # generate + podman build in dependency order
-./build.sh iso      IMAGE|all            # bootc-image-builder → output/IMAGE/install.iso
+./build.sh iso      IMAGE|all [--lang L] # bootc-image-builder → output/IMAGE/install.iso
 ./build.sh blueprint [IMAGE|all]         # emit osbuild blueprint TOML (experimental)
 ./build.sh clean                         # rm -rf generated/
 ```
@@ -190,6 +190,12 @@ Behavior requirements:
   `iso` injects a `firstboot --enable` kickstart fragment via a generated
   config. With `FIRSTBOOT=none` a missing iso.toml means an
   uninstallable-into system and `iso` warns accordingly.
+- `iso --lang es-MX` (or `ISO_LANG=es-MX`, config/build.conf) adds `lang es_MX.UTF-8`, `keyboard latam` and
+  `timezone America/Mexico_City` to that kickstart fragment and writes `output/IMAGE-es-MX/install.iso`. The
+  language belongs to the installed machine (Anaconda writes it to `/etc`, which bootc's updates keep), never to
+  the image, which is the same for every language and carries Spanish and English (`glibc-langpack-es`/`-en`,
+  base layer). bootc-image-builder takes a kickstart or `config/iso.toml`'s users, not both, so `--lang` with an
+  iso.toml stops with an error. `--lang` on any other command is an error.
   The builder reads **root's** container storage while `build` runs rootless, so
   `iso` first syncs the image into root storage (`podman save | sudo podman load`)
   whenever root's copy is missing or its image ID differs from the rootless one.

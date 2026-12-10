@@ -39,7 +39,7 @@ CONF_VARS=(
 # per-layer.
 BUILD_VARS=(
   REPO_ROOT CONFIG_DIR LAYERS_DIR PURPOSES_DIR FILES_ROOT GENERATED_DIR
-  FEDORA_VERSION REGISTRY TAG BASE_IMAGE ROOTFS FIRSTBOOT
+  FEDORA_VERSION REGISTRY TAG BASE_IMAGE ROOTFS FIRSTBOOT ISO_LANG
 )
 
 # ---------------------------------------------------------------------------
@@ -56,7 +56,7 @@ die()  { printf '\033[1;31m[fail]\033[0m %s\n' "$*" >&2; exit 1; }
 
 # load_build_conf — source config/build.conf, then re-apply any environment
 # overrides (FEDORA_VERSION, REGISTRY, TAG, BASE_IMAGE, ROOTFS, FIRSTBOOT,
-# CARINO_SUPPORT_VERSION) that were set before
+# CARINO_SUPPORT_VERSION, ISO_LANG) that were set before
 # the call, so `REGISTRY=quay.io/me ./build.sh ...` works. If FEDORA_VERSION
 # is overridden but BASE_IMAGE is not, the version embedded in BASE_IMAGE is
 # rewritten to match.
@@ -72,6 +72,7 @@ load_build_conf() {
   local env_rootfs="${ROOTFS-}"
   local env_firstboot="${FIRSTBOOT-}"
   local env_cs_version="${CARINO_SUPPORT_VERSION-}"
+  local env_iso_lang="${ISO_LANG-}"
 
   # shellcheck source=../config/build.conf
   source "$conf"
@@ -83,6 +84,7 @@ load_build_conf() {
   [[ -n "$env_rootfs"         ]] && ROOTFS="$env_rootfs"
   [[ -n "$env_firstboot"      ]] && FIRSTBOOT="$env_firstboot"
   [[ -n "$env_cs_version"     ]] && CARINO_SUPPORT_VERSION="$env_cs_version"
+  [[ -n "$env_iso_lang"       ]] && ISO_LANG="$env_iso_lang"
   if [[ -n "$env_base_image" ]]; then
     BASE_IMAGE="$env_base_image"
   elif [[ -n "$env_fedora_version" ]]; then

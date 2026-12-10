@@ -103,7 +103,13 @@ Needs a Linux host with bash and podman: see [Dependencies per platform](#depend
 ./build.sh build gaming                  # build one image (bare purpose or full name)
 ./build.sh build all --push              # build everything; push the published images
 ./build.sh iso carino-gaming   # installer ISO → output/IMAGE/install.iso ('all' for every image)
+./build.sh iso home --lang es-MX  # installs in Spanish (Mexico) → output/carino-home-es-MX/install.iso
 ```
+
+An ISO made with `--lang es-MX` installs the machine in Spanish (Mexico): language, Latin American keyboard
+and Mexico City time. The image is the same; the language is the machine's, and its updates keep it. A
+machine already installed changes with `sudo localectl set-locale LANG=es_MX.UTF-8` (every image carries
+Spanish and English).
 
 Already on a Fedora bootc/Atomic install? Adopt an image in place — no reinstall:
 
