@@ -5,7 +5,7 @@
 #   ./build.sh list                          # catalog: image, DE, description, pin reason
 #   ./build.sh generate [IMAGE|all]          # emit Containerfiles (chain-aware)
 #   ./build.sh build    [IMAGE|all] [--push] # generate + podman build in dependency order
-#   ./build.sh iso      IMAGE|all            # bootc-image-builder → output/IMAGE/install.iso
+#   ./build.sh iso      IMAGE|all [--lang L] # bootc-image-builder → output/IMAGE/install.iso
 #   ./build.sh blueprint [IMAGE|all]         # emit osbuild blueprint TOML (experimental)
 #   ./build.sh clean                         # rm -rf generated/
 #
@@ -42,8 +42,11 @@ Commands:
                                 publishes the final images (never carino-layer-* intermediates)
                                 as :TAG and :<fedora>-<date>, signed with SIGN_KEY and
                                 SIGN_PASSPHRASE_FILE (required for any registry but localhost)
-  iso       IMAGE|all           Build installer ISOs via bootc-image-builder
-                                into output/<image>/install.iso (needs sudo + built images)
+  iso       IMAGE|all [--lang L]
+                                Build installer ISOs via bootc-image-builder
+                                into output/<image>/install.iso (needs sudo + built images);
+                                --lang es-MX installs Spanish (Mexico): language, Latin
+                                American keyboard, Mexico City time (ISO_LANG, config/build.conf)
   blueprint [IMAGE|all]         Emit an osbuild blueprint TOML (experimental, default: all)
   clean                         Remove the generated/ directory
 
@@ -63,6 +66,7 @@ EOF
 
 PUSH=0
 NO_CACHE=0
+LANG_GIVEN=0
 POSITIONAL=()
 
 while (($#)); do
@@ -73,6 +77,9 @@ while (($#)); do
     --tag)
       [[ $# -ge 2 ]] || die "--tag requires a value"
       TAG="$2"; shift 2 ;;
+    --lang)
+      [[ $# -ge 2 ]] || die "--lang requires a value (es-MX)"
+      ISO_LANG="$2"; LANG_GIVEN=1; shift 2 ;;
     --no-cache)
       NO_CACHE=1; shift ;;
     --push)
@@ -98,6 +105,9 @@ fi
 
 if (( PUSH )) && [[ "$COMMAND" != build ]]; then
   die "--push is only valid with the 'build' command"
+fi
+if (( LANG_GIVEN )) && [[ "$COMMAND" != iso ]]; then
+  die "--lang is only valid with the 'iso' command (the language is the installed machine's, not the image's)"
 fi
 
 # REGISTRY/TAG assignments above act as environment overrides here (§6).
@@ -228,10 +238,25 @@ push_image() {
   podman push "${sign[@]}" "$ref" "docker://${dated}"
 }
 
-# _iso_one — $1 = purpose id -> installer ISO at output/<image>/install.iso.
+# iso_lang_kickstart — ISO_LANG -> the kickstart lines that set the installed machine's language, keyboard
+# and time zone (nothing when empty). Anaconda writes them to /etc on the installed machine, where bootc's
+# updates keep them: the image itself is the same for every language.
+iso_lang_kickstart() {
+  case "${ISO_LANG:-}" in
+    "") ;;
+    es-MX)
+      printf '%s\n' 'lang es_MX.UTF-8' \
+        "keyboard --vckeymap=latam --xlayouts='latam'" \
+        'timezone America/Mexico_City --utc' ;;
+    *) die "ISO_LANG/--lang: no language '${ISO_LANG}' (es-MX, or empty for the installer's defaults)" ;;
+  esac
+}
+
+# _iso_one — $1 = purpose id -> installer ISO at output/<image>/install.iso (output/<image>-<lang>/ with
+# ISO_LANG, so a Spanish ISO never stands where the English one was expected).
 _iso_one() {
   local p="$1" name ref out_dir
-  name="$(image_name "$p")"
+  name="$(image_name "$p")${ISO_LANG:+-${ISO_LANG}}"
   ref="$(layer_image_ref "purpose:$p")"
   out_dir="${REPO_ROOT}/output/${name}"
 
@@ -258,6 +283,13 @@ _iso_one() {
   # installer creates none. FIRSTBOOT=interactive images prompt on first boot;
   # otherwise config/iso.toml credentials are the only way in.
   local -a cfg_mount=() cfg_flag=()
+  local lang_ks
+  lang_ks="$(iso_lang_kickstart)"
+  # bootc-image-builder takes kickstart lines or users from config/iso.toml, not both: the language is set
+  # through the kickstart, so with an iso.toml it couldn't be.
+  if [[ -n "$lang_ks" && -f "${CONFIG_DIR}/iso.toml" ]]; then
+    die "ISO_LANG=${ISO_LANG} needs the first-boot account (no config/iso.toml): move config/iso.toml aside, or leave ISO_LANG empty and set the language after installing (localectl set-locale)"
+  fi
   if [[ -f "${CONFIG_DIR}/iso.toml" ]]; then
     cfg_mount=(-v "${CONFIG_DIR}/iso.toml:/config.toml:ro")
     cfg_flag=(--config /config.toml)
@@ -268,10 +300,12 @@ _iso_one() {
     # must say firstboot --enable for the first-boot prompt to survive.
     local gen_cfg="${GENERATED_DIR}/iso-firstboot.toml"
     mkdir -p "${GENERATED_DIR}"
-    printf '[customizations.installer.kickstart]\ncontents = """\nfirstboot --enable\n"""\n' > "$gen_cfg"
+    printf '[customizations.installer.kickstart]\ncontents = """\nfirstboot --enable\n%s"""\n' \
+      "${lang_ks:+${lang_ks}$'\n'}" > "$gen_cfg"
     cfg_mount=(-v "${gen_cfg}:/config.toml:ro")
     cfg_flag=(--config /config.toml)
     info "no config/iso.toml — injecting 'firstboot --enable'; first boot prompts for the initial user"
+    [[ -z "$lang_ks" ]] || info "installs in ${ISO_LANG}: $(tr '\n' ';' <<<"$lang_ks")"
   else
     warn "no config/iso.toml and FIRSTBOOT=none — the installed system will have NO user accounts;"
     warn "copy config/iso.toml.example to config/iso.toml and set a user first."
@@ -313,6 +347,7 @@ cmd_iso() {
   local p targets
   # Plain assignment so resolve_targets' die() propagates under set -e.
   targets="$(resolve_targets "$TARGET")"
+  iso_lang_kickstart >/dev/null   # an unknown language stops here, before any sudo
   for p in $targets; do
     _iso_one "$p"
   done
