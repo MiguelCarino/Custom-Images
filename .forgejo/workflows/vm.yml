@@ -77,9 +77,8 @@ jobs:
           ref=$(. config/build.conf && echo "$REGISTRY/carino-$IMAGE:$TAG")
           cfg=$(./build.sh iso-config ${VM_LANG:+--lang "$VM_LANG"} 2>/dev/null)
           rm -f "$q/$name".{req,toml,tar,tar.part}
-          podman tag "$ref" "localhost/$name:latest"
-          podman save --format oci-archive -o "$q/$name.tar.part" "localhost/$name:latest"
-          podman untag "localhost/$name:latest"
+          # The Beelink names the image itself (in lowercase: image names can't hold es-MX's capitals)
+          podman save --format oci-archive -o "$q/$name.tar.part" "$ref"
           mv "$q/$name.tar.part" "$q/$name.tar"
           cp "$cfg" "$q/$name.toml"
           # The request last: beelink-test-vm starts when it appears
