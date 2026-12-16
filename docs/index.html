@@ -33,6 +33,7 @@
        (shared across *.carino.systems) > localStorage > Gold & Black. -->
   <meta name="theme-color" content="#050505" id="carinoThemeColor">
   <script>
+  // @license magnet:?xt=urn:btih:0b31508aeb0634b347b8270c7bee4d411b5d4109&dn=agpl-3.0.txt AGPL-3.0-or-later
   (function () {
     var d = document.documentElement, t = null;
     function pick(v) { return v === 'gold' ? 'gold' : (v === 'color' || v === 'colour') ? 'color' : null; }
@@ -45,6 +46,7 @@
     var meta = document.getElementById('carinoThemeColor');
     if (meta) meta.content = t === 'gold' ? '#050505' : (dark ? '#0e1420' : '#eef3fc');
   })();
+  // @license-end
   </script>
 <link rel="stylesheet" href="fonts/carino-fonts.css">
 <!-- Tokens and the shared components (landing hero, tabs, terminal, copy
@@ -526,6 +528,7 @@ FLATPAKS="org.app.Id"  POST_SCRIPT="post.sh"</span></code></div><button type="bu
 </div>
 <div data-carino-licence hidden>
   <p><a href="https://github.com/MiguelCarino/Custom-Images/blob/main/LICENSING.md" target="_blank" rel="noopener" data-i18n>Third-party notices</a></p>
+  <p class="cn-third"><span data-i18n>JavaScript: every script this page runs is free software, listed with its licence and source for GNU LibreJS.</span> <a href="jslicense.html" rel="jslicense">jslicense.html</a></p>
 </div>
 
 <dialog class="modal" id="med-modal" aria-labelledby="med-title">
@@ -540,6 +543,7 @@ FLATPAKS="org.app.Id"  POST_SCRIPT="post.sh"</span></code></div><button type="bu
 </dialog>
 
 <script>
+    // @license magnet:?xt=urn:btih:0b31508aeb0634b347b8270c7bee4d411b5d4109&dn=agpl-3.0.txt AGPL-3.0-or-later
     /* Paste a URL to make a button live; an empty string leaves it dashed and
        non-navigating, so the page can never hand out a link that 404s.
        PREVIEWS take a .webm per image, played in the pane on hover/focus. */
@@ -722,6 +726,7 @@ FLATPAKS="org.app.Id"  POST_SCRIPT="post.sh"</span></code></div><button type="bu
     renderPicker();
     setPreview(IMAGES[0].id);
     showTab(location.hash === '#build' || location.hash === '#get' ? location.hash.slice(1) : (PUBLISHED ? 'get' : 'build')); /* either pane can be linked to directly */
+    // @license-end
 </script>
 
 </body>
