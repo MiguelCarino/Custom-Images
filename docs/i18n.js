@@ -12,7 +12,7 @@
 
 const I18N = {
     es: {
-        'JavaScript licence information': 'Información de licencias de JavaScript',
+        'JavaScript: every script this page runs is free software, listed with its licence and source for GNU LibreJS.': 'JavaScript: cada script que ejecuta esta página es software libre, listado con su licencia y su código fuente para GNU LibreJS.',
         // Product hero, install, privacy line and footer
         'are eight purpose-built Fedora systems: six desktops and two headless appliances.': 'son ocho sistemas Fedora hechos para un uso: seis escritorios y dos appliances sin escritorio.',
         'Another fresh install to configure? Pick the image for your work: the tools, drivers and tuning are already in it.': '¿Otra instalación nueva que configurar? Elige la imagen para tu trabajo: las herramientas, los controladores y los ajustes ya vienen dentro.',
@@ -127,7 +127,7 @@ const I18N = {
         'Layer chain: quay.io/fedora/fedora-bootc:45, then base, which forks into desktop-common and de/cosmic-hyprland carrying the six desktop purposes, and de/headless carrying the pbx and offline appliances': 'Cadena de capas: quay.io/fedora/fedora-bootc:45, luego base, que se bifurca en desktop-common y de/cosmic-hyprland con los seis propósitos de escritorio, y en de/headless con los equipos pbx y offline',
     },
     'pt-BR': {
-        'JavaScript licence information': 'Informações de licença do JavaScript',
+        'JavaScript: every script this page runs is free software, listed with its licence and source for GNU LibreJS.': 'JavaScript: cada script que esta página executa é software livre, listado com sua licença e seu código-fonte para o GNU LibreJS.',
         // Product hero, install, privacy line and footer
         'are eight purpose-built Fedora systems: six desktops and two headless appliances.': 'são oito sistemas Fedora feitos para um uso: seis desktops e dois appliances sem desktop.',
         'Another fresh install to configure? Pick the image for your work: the tools, drivers and tuning are already in it.': 'Mais uma instalação nova para configurar? Escolha a imagem do seu trabalho: as ferramentas, os drivers e os ajustes já vêm nela.',
@@ -235,7 +235,7 @@ const I18N = {
         'Layer chain: quay.io/fedora/fedora-bootc:45, then base, which forks into desktop-common and de/cosmic-hyprland carrying the six desktop purposes, and de/headless carrying the pbx and offline appliances': 'Cadeia de camadas: quay.io/fedora/fedora-bootc:45, depois base, que se bifurca em desktop-common e de/cosmic-hyprland com os seis propósitos de desktop, e em de/headless com os appliances pbx e offline',
     },
     ja: {
-        'JavaScript licence information': 'JavaScriptのライセンス情報',
+        'JavaScript: every script this page runs is free software, listed with its licence and source for GNU LibreJS.': 'JavaScript：このページが実行するスクリプトはすべて自由ソフトウェアです。GNU LibreJS 向けに、それぞれのライセンスとソースを掲載しています。',
         // Product hero, install, privacy line and footer
         'are eight purpose-built Fedora systems: six desktops and two headless appliances.': 'は用途別に作られた8つのFedoraシステムです。デスクトップ6種と、画面なしのアプライアンス2種。',
         'Another fresh install to configure? Pick the image for your work: the tools, drivers and tuning are already in it.': 'またクリーンインストールの設定？ 仕事に合うイメージを選べば、ツールもドライバーも調整も最初から入っています。',
@@ -343,7 +343,7 @@ const I18N = {
         'Layer chain: quay.io/fedora/fedora-bootc:45, then base, which forks into desktop-common and de/cosmic-hyprland carrying the six desktop purposes, and de/headless carrying the pbx and offline appliances': 'レイヤーチェーン: quay.io/fedora/fedora-bootc:45、次に base。そこから desktop-common と de/cosmic-hyprland（6つのデスクトップ用途）と、de/headless（pbx と offline のアプライアンス）に分岐します',
     },
     ru: {
-        'JavaScript licence information': 'Сведения о лицензиях JavaScript',
+        'JavaScript: every script this page runs is free software, listed with its licence and source for GNU LibreJS.': 'JavaScript: все скрипты этой страницы — свободные программы; их лицензии и исходный код перечислены для GNU LibreJS.',
         // Product hero, install, privacy line and footer
         'are eight purpose-built Fedora systems: six desktops and two headless appliances.': '— это восемь систем Fedora под конкретные задачи: шесть рабочих столов и два серверных образа без рабочего стола.',
         'Another fresh install to configure? Pick the image for your work: the tools, drivers and tuning are already in it.': 'Опять настраивать свежую установку? Выберите образ под свою работу: инструменты, драйверы и настройки уже в нём.',
